@@ -1,0 +1,833 @@
+{
+  "format": 1,
+  "warning": "TEST KEY ONLY. Never trust key_id 'test-vector-key' in production.",
+  "trusted_keys": {
+    "keys": [
+      {
+        "key_id": "test-vector-key",
+        "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+        "active_from": "2026-01-01T00:00:00Z",
+        "active_until": null
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "valid",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "Fsupge7dqyt3HFUkosNxspgI-s8W_hbkxsUn8blsdFwzCO76sfShuiacDRfwDulWJA2lFn88QUFPwCpLAifkAg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "VALID"
+      }
+    },
+    {
+      "name": "boundary_valid_until",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "Fsupge7dqyt3HFUkosNxspgI-s8W_hbkxsUn8blsdFwzCO76sfShuiacDRfwDulWJA2lFn88QUFPwCpLAifkAg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-11-09T08:00:00Z"
+      },
+      "expect": {
+        "state": "VALID"
+      }
+    },
+    {
+      "name": "grace",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "Fsupge7dqyt3HFUkosNxspgI-s8W_hbkxsUn8blsdFwzCO76sfShuiacDRfwDulWJA2lFn88QUFPwCpLAifkAg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-11-12T00:00:00Z"
+      },
+      "expect": {
+        "state": "GRACE"
+      }
+    },
+    {
+      "name": "boundary_grace_until",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "Fsupge7dqyt3HFUkosNxspgI-s8W_hbkxsUn8blsdFwzCO76sfShuiacDRfwDulWJA2lFn88QUFPwCpLAifkAg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-11-16T08:00:00Z"
+      },
+      "expect": {
+        "state": "GRACE"
+      }
+    },
+    {
+      "name": "expired_hard_lock",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "hard_lock",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "aWeShvv5C47mh9_TNjTMAmCQ4D1H7dRw8WiRDYelnvAlPAvEg8QhCmSpkA1_YtBQV9eRGR2out0tY0jrSPRrDQ"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-11-20T00:00:00Z"
+      },
+      "expect": {
+        "state": "EXPIRED"
+      }
+    },
+    {
+      "name": "expired_safe_mode",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "Fsupge7dqyt3HFUkosNxspgI-s8W_hbkxsUn8blsdFwzCO76sfShuiacDRfwDulWJA2lFn88QUFPwCpLAifkAg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-11-20T00:00:00Z"
+      },
+      "expect": {
+        "state": "EXPIRED"
+      }
+    },
+    {
+      "name": "suspended_is_expired",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "suspended",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "1jUp9ZbcsF5oig1drk978BE7nQmUPAx9fR7HYbmnjJq8c9uPOB-8Pm8Und3ACEZ6aomaJRA8de18FwZb_dt7BA"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "EXPIRED"
+      }
+    },
+    {
+      "name": "unknown_fields_and_modules",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core",
+            "future.module"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          },
+          "extra_field": {
+            "nested": [
+              1,
+              2,
+              3
+            ]
+          }
+        },
+        "signature": "OrIJJDOpoXNIUna2QfC6IgKQC8Rg6QpwGvNhd9lvJ-1TphAtIbUmz896ugF2_xSyV6junO4DUWl9OUnS5k9FDQ"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "VALID"
+      }
+    },
+    {
+      "name": "diacritics_in_claims",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "naziv": "Ćevapdžinica Đurđa — Šabac"
+          }
+        },
+        "signature": "kjC2rlZIBvNFP-NOoiVQiwyIROfwI2cwgzCbjyuS-FxxWbRRHI0prgU29t4vEXc_OOY5SSGJRfMCcku8PbWJAA"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "VALID"
+      }
+    },
+    {
+      "name": "bad_format_version",
+      "envelope": {
+        "format": 2,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "Fsupge7dqyt3HFUkosNxspgI-s8W_hbkxsUn8blsdFwzCO76sfShuiacDRfwDulWJA2lFn88QUFPwCpLAifkAg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "bad_format"
+      }
+    },
+    {
+      "name": "unknown_key",
+      "envelope": {
+        "format": 1,
+        "key_id": "some-other-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "Fsupge7dqyt3HFUkosNxspgI-s8W_hbkxsUn8blsdFwzCO76sfShuiacDRfwDulWJA2lFn88QUFPwCpLAifkAg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "unknown_key"
+      }
+    },
+    {
+      "name": "key_not_yet_active",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2025-12-31T00:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "qA8J69IM-jxXO2tA_-nXt2jgHTHkA6Y41jTm2bicEwc2Ib4FPVRrIQk4mgGPt5rK3QfAHDDMoiwlw1twB1MPCg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "unknown_key"
+      }
+    },
+    {
+      "name": "bad_signature",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core",
+            "hotel.channels"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "Fsupge7dqyt3HFUkosNxspgI-s8W_hbkxsUn8blsdFwzCO76sfShuiacDRfwDulWJA2lFn88QUFPwCpLAifkAg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "bad_signature"
+      }
+    },
+    {
+      "name": "wrong_installation",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "Fsupge7dqyt3HFUkosNxspgI-s8W_hbkxsUn8blsdFwzCO76sfShuiacDRfwDulWJA2lFn88QUFPwCpLAifkAg"
+      },
+      "input": {
+        "installation_id": "inst-2",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "wrong_installation"
+      }
+    },
+    {
+      "name": "stale_revision",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 3,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "KnPT1EguLWcizZ5xYmipAXsQFNIlinJkB_JRd4tbzXR2fFSJSQSU5HNSUKNNU7Mtqj87oCpbgk2RG4RvQvKKDw"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 5,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "stale_revision"
+      }
+    },
+    {
+      "name": "bad_dates",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-01T00:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "czwk1IWyna9Z9p0s3_isdakemt0OKclF6eqba3OmecEaNpEyrauUlpM8n2kL0uV7QwPm0u73S2AwedU4MK_fDA"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "bad_dates"
+      }
+    },
+    {
+      "name": "impossible_calendar_date",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-02-30T00:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "QKOcsHGEXMYDC8EOFSY8IiDuYXG3VyoFvsLOXmzBLSOytowMutNc2iVcyWmeo7SZByYTj8COhbffqaPmHf4vCA"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "bad_dates"
+      }
+    },
+    {
+      "name": "clock_rollback",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "Fsupge7dqyt3HFUkosNxspgI-s8W_hbkxsUn8blsdFwzCO76sfShuiacDRfwDulWJA2lFn88QUFPwCpLAifkAg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-10T07:49:59Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "clock_rollback"
+      }
+    },
+    {
+      "name": "future_issued_at",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-12-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "grace_until": "2027-01-08T00:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "cMvBvxH-qqLjx-Ab5AJfRsiZDYjx-bSOz8wRjMsW2dwPUOOMOu983eP7NZ22-_OQifSd0RQ03I_qLb8o7YhbBg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "clock_rollback"
+      }
+    }
+  ]
+}

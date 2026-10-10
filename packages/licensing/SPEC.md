@@ -1,0 +1,299 @@
+# Licence format, version 1
+
+This document is the contract between the party that signs licences (the Admin
+Panel) and every product that verifies them, in any language. It describes what
+`@platform/licensing` actually does. Where this text and the reference
+implementation could be read differently, the implementation and the vectors win;
+report the discrepancy so the text can be fixed.
+
+**An implementation conforms when it produces the expected result for every case in
+`vectors/license-v1.json`.** Passing the vectors is necessary; the sections below
+explain the behaviour the vectors cannot spell out in full.
+
+Words in capitals (MUST, MUST NOT) are requirements.
+
+## 1. Envelope
+
+A licence is a JSON object:
+
+```json
+{
+  "format": 1,
+  "key_id": "sig-2026-10",
+  "payload": { "...": "..." },
+  "signature": "<base64url>"
+}
+```
+
+| Field       | Type   | Meaning                                                                |
+| ----------- | ------ | ---------------------------------------------------------------------- |
+| `format`    | number | MUST be exactly `1`. Any other value is `bad_format`.                  |
+| `key_id`    | string | Selects the public key that verifies `signature`.                      |
+| `payload`   | object | The signed licence data (section 2).                                   |
+| `signature` | string | base64url (section 4) of the Ed25519 signature over `JCS(payload)`.    |
+
+Unknown fields on the envelope are ignored. The signature covers the payload only,
+never the envelope, which is why the signature is not inside the payload: a
+verifier in another language canonicalises exactly the object it received under
+`payload`.
+
+## 2. Payload
+
+| Field                 | Type                       | Meaning                                                              |
+| --------------------- | -------------------------- | -------------------------------------------------------------------- |
+| `license_id`          | string                     | Identity of the licence.                                             |
+| `revision`            | finite number              | Monotonic counter; a verifier rejects a revision lower than the highest it has seen. |
+| `client_id`           | string                     | Client in the Admin Panel.                                           |
+| `product`             | string                     | Product key.                                                         |
+| `installation_id`     | string                     | Installation the licence was issued to; any other installation rejects it. |
+| `subscription_status` | string enum                | `trial`, `active`, `past_due`, `suspended`, `cancelled`.             |
+| `modules`             | array of strings           | Keys of the included modules (only included ones; excluded = absent). |
+| `limits`              | object of number or `null` | `limit_key -> number`, or `null` for unlimited.                      |
+| `issued_at`           | timestamp (section 3)      | Issue time; anchors key validity and clock-rollback protection.      |
+| `valid_until`         | timestamp                  | End of the paid term.                                                |
+| `grace_until`         | timestamp                  | End of the grace period after `valid_until`.                         |
+| `expiry_mode`         | string enum                | `hard_lock` or `safe_mode`.                                          |
+| `claims`              | object                     | Product-specific data; opaque to this library. May contain any JSON. |
+
+**Strict values, lenient fields.** A missing field, a field of the wrong type, an
+unknown `subscription_status` or an unknown `expiry_mode` is `bad_format`. Unknown
+*fields* in the payload and unknown *module keys* in `modules` are ignored (they
+are still part of the signed bytes). The distinction is deliberate: a verifier
+cannot know whether a status it has never seen means "locked" or "open", so a
+new enum value requires a new `format`.
+
+## 3. Timestamps
+
+Every timestamp (`issued_at`, `valid_until`, `grace_until`, key `active_from` /
+`active_until`, key-set `issued_at`, verifier memory) MUST match
+
+```
+YYYY-MM-DDTHH:MM:SS[.f]Z      (1 to 3 fractional digits optional, literal Z)
+```
+
+and MUST name a real calendar instant. Anything else is *unparsable*:
+
+- No `Z` suffix, a numeric offset (`+00:00`), a date without time (`2026-01-01`),
+  or lower-case letters are unparsable. A zone-less value would be read in local
+  time by many parsers and make the verdict depend on the machine.
+- `2026-02-30T00:00:00Z` and `2026-11-09T24:00:00Z` match the shape but are not real
+  instants (many parsers silently roll them to 2026-03-02 and 2026-11-10). They are
+  unparsable. A conforming parser checks that the parsed instant, re-serialised as
+  `YYYY-MM-DDTHH:MM:SS`, equals the input's first 19 characters.
+
+Instants are compared as milliseconds since the Unix epoch.
+
+## 4. Cryptography and encodings
+
+### 4.1 Canonical JSON
+
+The signed bytes are the UTF-8 encoding of `JCS(payload)` as defined by
+**RFC 8785**:
+
+- Object members sorted by the UTF-16 code units of their names, recursively.
+- No insignificant whitespace.
+- Strings serialised as JSON with only the mandatory escapes; non-ASCII text
+  (`Ć`, `đ`, emoji) is emitted as is, never as `\uXXXX`.
+- Numbers serialised as in ECMAScript `JSON.stringify` (shortest round-trip
+  form; `-0` becomes `0`; `1e21` becomes `1e+21`).
+- Arrays keep their order.
+
+A signer MUST refuse to canonicalise values JSON cannot represent (`NaN`,
+`Infinity`, `undefined`, functions, big integers, non-plain objects such as dates
+or maps). The reference signer throws; it never signs something other than what
+it was given.
+
+### 4.2 Signature
+
+Ed25519 (RFC 8032) over the canonical bytes. Ed25519 is deterministic, so the same
+key and payload always give the same signature; the vectors rely on this.
+
+### 4.3 base64url
+
+Signatures and public keys are base64url (RFC 4648 section 5) **without padding**.
+A verifier MUST accept only the canonical encoding: characters from
+`A-Z a-z 0-9 - _` only (no `+`, `/`, `=`, whitespace or line breaks), a length that
+is not 1 modulo 4, and zero trailing bits, so that decoding and re-encoding gives
+the input back. A signature with a second valid spelling is rejected as
+`bad_signature`.
+
+### 4.4 Public key
+
+The public key is the **raw 32 bytes** of the Ed25519 public key, base64url
+encoded (43 characters). The private key, on the signing side, is PKCS#8 PEM.
+
+## 5. Key sets
+
+A trusted key set is `{ "keys": [ PublicKeyEntry, ... ] }`:
+
+| Field          | Type             | Meaning                                         |
+| -------------- | ---------------- | ----------------------------------------------- |
+| `key_id`       | string           | Matched against the envelope's `key_id`.        |
+| `public_key`   | string           | Raw 32-byte key, base64url.                     |
+| `active_from`  | timestamp        | First instant the key may have signed.          |
+| `active_until` | timestamp / null | Last instant it may have signed; `null` = open. |
+
+**Key lookup** (`findKey`): find the entry whose `key_id` equals the envelope's and
+for which `active_from <= at <= active_until` (both bounds inclusive; `null` means
+no upper bound), where `at` is the licence's `issued_at`. A key is bound to the
+moment of issue, not to the moment of verification: a retired key cannot validate
+licences issued after its retirement, and a key that was not active yet cannot
+validate older ones. No match is `unknown_key`.
+
+### 5.1 Rotation
+
+A new key set arrives as a signed envelope with the same shape as a licence:
+
+```json
+{
+  "format": 1,
+  "key_id": "...",
+  "payload": { "issued_at": "<timestamp>", "keys": [ PublicKeyEntry, ... ] },
+  "signature": "..."
+}
+```
+
+A verifier accepts it only through this chain of trust (`acceptKeySet`), in this
+order, first failure wins:
+
+1. `format` is `1`, `key_id` and `signature` are strings, `payload` is an object
+   with a string, parsable `issued_at` and an array `keys` -> otherwise `bad_format`.
+2. Every entry is well formed: string `key_id` and `public_key`, a parsable
+   `active_from`, and `active_until` either `null` or a parsable timestamp ->
+   otherwise `bad_format`.
+3. `keys` is not empty, no two entries share a `key_id`, and no entry has
+   `active_from` later than its `active_until` -> otherwise `bad_format`. An empty
+   set would revoke every key for good; a reversed window can never match; a
+   duplicate id would make lookup depend on entry order.
+4. The signing key is found in the **currently trusted** set by the lookup above,
+   with `at` = the set's `payload.issued_at` -> otherwise `unknown_key`.
+5. The signature over `JCS(payload)` verifies with that key -> otherwise
+   `bad_signature`.
+
+On success the accepted set **replaces** the trusted one entirely. A key absent
+from it is revoked. Trust moves only this way: a leaked or retired key cannot
+introduce new keys because it cannot pass step 4 for a set issued after its window.
+
+## 6. Evaluating a licence
+
+Inputs: the envelope (untrusted, any JSON), the installation's own
+`installation_id`, the trusted key set, the verifier's persisted memory, the current
+time `now`, and a clock tolerance (default **600000 ms**, 10 minutes).
+
+Verifier memory is `{ highestRevision, maxIssuedAt, lastServerTime }`, initially
+`{ 0, null, null }`. `maxIssuedAt` and `lastServerTime` are timestamps or `null`.
+
+**Caller errors, not licence states.** `now` must be a valid time; `highestRevision`
+must be a finite non-negative integer; a non-null `maxIssuedAt` or `lastServerTime`
+must be a parsable timestamp. Otherwise the reference implementation throws
+(`TypeError`). Memory is written only by the library, so a bad value means the
+caller's storage is corrupt, and silently ignoring it would switch the rollback
+guard off. These checks happen before the rules below and do not produce a state.
+
+**Rules, in this order; the first that fires decides:**
+
+| #   | Condition                                                                                                   | Result                      |
+| --- | ----------------------------------------------------------------------------------------------------------- | --------------------------- |
+| 1   | Envelope is not an object, `format != 1`, `key_id`/`signature` not strings, or the payload is missing a field of section 2, has a wrong type, has an unknown `subscription_status` / `expiry_mode`, or `limits` has a value that is neither a number nor `null` | `INVALID` / `bad_format` |
+| 2   | `issued_at` is unparsable, or no key matches `key_id` and is active at `issued_at` (section 5)               | `INVALID` / `unknown_key`   |
+| 3   | The signature does not verify (including any malformed or non-canonical signature, or a malformed public key) | `INVALID` / `bad_signature` |
+| 4   | `payload.installation_id != installationId`                                                                  | `INVALID` / `wrong_installation` |
+| 5   | `payload.revision < memory.highestRevision` (equal is allowed)                                               | `INVALID` / `stale_revision` |
+| 6   | `valid_until` or `grace_until` is unparsable, or `grace_until < valid_until`                                 | `INVALID` / `bad_dates`     |
+| 7   | `now < max(issued_at, memory.maxIssuedAt, memory.lastServerTime) - tolerance` (a `null` is ignored)          | `INVALID` / `clock_rollback` |
+| 8   | State, see below                                                                                             | `VALID`, `GRACE` or `EXPIRED` |
+
+Rule 6 is written so that an unparsable date can only end in `bad_dates`, never in
+`VALID` or `EXPIRED`: if either date is not a number, the check "valid_until is not
+after grace_until" fails and the licence is rejected.
+
+**Rule 8, the state:**
+
+1. `subscription_status` is `suspended` or `cancelled` -> `EXPIRED`, whatever the dates.
+2. `now <= valid_until` -> `VALID` (the boundary instant is still `VALID`).
+3. `now <= grace_until` -> `GRACE` (the boundary instant is still `GRACE`).
+4. Otherwise -> `EXPIRED`. One millisecond after `grace_until` is `EXPIRED`.
+
+`past_due` and `trial` are ordinary and follow the dates.
+
+**Memory update.** A successful evaluation (`VALID`, `GRACE` or `EXPIRED`) returns
+new memory for the caller to persist:
+
+- `highestRevision = max(memory.highestRevision, payload.revision)`
+- `maxIssuedAt` = the later of `memory.maxIssuedAt` and `payload.issued_at`
+  (`payload.issued_at` on a tie or when memory has none)
+- `lastServerTime` unchanged. The transport fills it from the server's response
+  time; this library only reads it.
+
+An `INVALID` result returns no memory and the caller keeps what it had.
+
+## 7. Access resolver
+
+The resolver decides per **action**, not just per module. It is pure: it takes an
+evaluation result and a request `{ module, action }` and returns
+`{ allowed, reason }`. The product supplies `safeModeAllowed`, the set of action
+names that must keep working after expiry (it lives in product code because it is
+a legal and operational list, not a commercial one). The library copies the set
+when the resolver is created, so later changes to the caller's set do not alter
+decisions.
+
+**Rules, first hit wins:**
+
+| #   | Condition                                                                | allowed | reason                |
+| --- | ------------------------------------------------------------------------ | ------- | --------------------- |
+| 1   | Evaluation state is `INVALID`                                            | false   | `invalid_license`     |
+| 2   | `request.module` is not in `payload.modules`                             | false   | `module_not_licensed` |
+| 3   | State `VALID`                                                            | true    | `ok`                  |
+| 4   | State `GRACE`                                                            | true    | `grace`               |
+| 5   | State `EXPIRED` and `expiry_mode = hard_lock`                            | false   | `expired_hard_lock`   |
+| 6   | State `EXPIRED`, `expiry_mode = safe_mode`, `request.action` in the set  | true    | `safe_mode_allowed`   |
+| 7   | State `EXPIRED`, `expiry_mode = safe_mode`, action not in the set        | false   | `safe_mode_blocked`   |
+
+Rule 2 comes before the state rules on purpose: an expired licence can never grant
+a module, not even a "safe" action of it, that was never bought. A state or expiry
+mode the implementation does not recognise MUST be denied (`invalid_license`), never
+treated as `EXPIRED` and allowed in safe mode: unknown means fail closed.
+
+## 8. Test vectors
+
+`vectors/license-v1.json`:
+
+```json
+{
+  "format": 1,
+  "warning": "TEST KEY ONLY. ...",
+  "trusted_keys": { "keys": [ ... ] },
+  "cases": [
+    {
+      "name": "valid",
+      "envelope": { ... },
+      "input": { "installation_id": "inst-1", "memory": { ... }, "now": "..." },
+      "expect": { "state": "VALID" }
+    }
+  ]
+}
+```
+
+For each case, evaluate `envelope` with `trusted_keys`, `input.installation_id`,
+`input.memory` and `input.now`, with the default tolerance. The result MUST have
+`expect.state` and, when `expect.reason` is present, that exact reason. Memory in
+the result is not part of the vectors.
+
+The vectors cover each rule above: both boundaries of the term and the grace
+period (`boundary_valid_until`, `boundary_grace_until`), unknown fields and
+modules, non-ASCII claims (`diacritics_in_claims`), a key not yet active at
+`issued_at`, a tampered payload, a foreign installation, a stale revision, an
+impossible calendar date, and clock rollback from both a late local clock and a
+future `issued_at`. Every `INVALID` reason appears at least once.
+
+### The vector key
+
+The signing key for the vectors is deterministic and **for tests only**. Its
+`key_id` is `test-vector-key`. The private key is PKCS#8 DER made of the hex prefix
+`302e020100300506032b657004220420` followed by the 32-byte seed
+`000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f`. Because
+Ed25519 is deterministic, regenerating the file gives identical bytes. A product
+MUST NEVER add this key to a production trusted set; anyone can sign with it.
+
+Regenerate with `pnpm --filter @platform/licensing vectors`; the package test
+fails if the committed file differs from a fresh generation.
