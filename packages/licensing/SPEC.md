@@ -356,7 +356,7 @@ modules, non-ASCII claims (`diacritics_in_claims`), a key not yet active at
 `issued_at`, a tampered payload, a foreign installation, a stale revision, an
 impossible calendar date, and clock rollback from both a late local clock and a
 future `issued_at`. Every `INVALID` reason appears at least once.
-`claims_utf16_sort_order` has claim names `"￿"` and `"😀"`: sorted by UTF-16
+`claims_utf16_sort_order` has claim names `"\uffff"` and `"😀"`: sorted by UTF-16
 code units (section 4.1) the emoji comes first, because its first code unit is the
 surrogate `0xD83D`; an implementation that sorts by code point canonicalises
 different bytes and gets `bad_signature` for a valid licence.

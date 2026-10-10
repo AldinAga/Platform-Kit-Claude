@@ -148,7 +148,7 @@ export function buildVectors(): VectorFile {
   // different bytes, so this valid licence comes out bad_signature there.
   add(
     'claims_utf16_sort_order',
-    issue({ claims: { '￿': 'bmp', '😀': 'astral' } }),
+    issue({ claims: { '\uFFFF': 'bmp', '😀': 'astral' } }),
     '2026-10-15T00:00:00Z',
     { state: 'VALID' }
   );
@@ -345,7 +345,7 @@ function write(relative: string, data: unknown): void {
   // U+FFFF is a noncharacter that editors and terminals render as nothing or
   // replace; escaping it keeps the sort-order vector visible and intact. The escape
   // is plain JSON, so parsers read back the same string.
-  const text = JSON.stringify(data, null, 2).replace(/￿/g, '\\uffff');
+  const text = JSON.stringify(data, null, 2).replace(/\uFFFF/g, '\\uffff');
   writeFileSync(out, `${text}\n`, 'utf8');
 }
 
