@@ -86,6 +86,19 @@ export function acceptKeySet(signed: unknown, trusted: KeySet): KeySetAcceptance
   const issuedMs = parseUtc(payload.issued_at);
   if (Number.isNaN(issuedMs)) return bad('bad_format');
   if (!Array.isArray(payload.keys) || !payload.keys.every(isKeyEntry)) return bad('bad_format');
+  // An empty set would revoke every key and leave the installation unable to ever
+  // accept another set; a reversed window can never match; a duplicate key_id makes
+  // findKey's answer depend on entry order. All three are publisher mistakes that
+  // must not be installed as trust.
+  if (payload.keys.length === 0) return bad('bad_format');
+  const seen = new Set<string>();
+  for (const entry of payload.keys) {
+    if (seen.has(entry.key_id)) return bad('bad_format');
+    seen.add(entry.key_id);
+    if (entry.active_until !== null && parseUtc(entry.active_from) > parseUtc(entry.active_until)) {
+      return bad('bad_format');
+    }
+  }
 
   const key = findKey(trusted, signed.key_id, new Date(issuedMs));
   if (key === null) return bad('unknown_key');

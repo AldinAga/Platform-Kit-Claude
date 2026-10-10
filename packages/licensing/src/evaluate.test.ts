@@ -103,6 +103,9 @@ describe('evaluateLicense', () => {
     ['bad_dates', { envelope: issue({ grace_until: '2026-11-01T00:00:00Z' }) }],
     ['bad_dates', { envelope: issue({ valid_until: '2026-11-09T08:00:00' }) }], // R2: zone-less
     ['bad_dates', { envelope: issue({ grace_until: '2026-11-16T08:00:00' }) }], // R2: zone-less
+    ['bad_dates', { envelope: issue({ valid_until: '2026-02-30T00:00:00Z' }) }], // not a real day
+    ['bad_dates', { envelope: issue({ grace_until: '2026-11-09T24:00:00Z' }) }], // Date.parse rolls 24:00 over
+    ['unknown_key', { envelope: issue({ issued_at: '2026-02-30T00:00:00Z' }) }],
     ['clock_rollback', { now: at('2026-10-10T07:49:59Z') }], // 10 min + 1 s before issued_at
     [
       'clock_rollback',
@@ -162,7 +165,16 @@ describe('evaluateLicense', () => {
   it.each<[string, VerifierMemory]>([
     ['maxIssuedAt', { ...EMPTY_MEMORY, maxIssuedAt: '2026-10-10T08:00:00' }],
     ['lastServerTime', { ...EMPTY_MEMORY, lastServerTime: 'yesterday' }],
+    ['maxIssuedAt', { ...EMPTY_MEMORY, maxIssuedAt: '2026-02-30T00:00:00Z' }],
   ])('throws TypeError for a malformed memory.%s', (_name, memory) => {
     expect(() => evaluateLicense(input({ memory }))).toThrow(TypeError);
+  });
+
+  // A NaN highestRevision would make every `revision < highest` comparison false,
+  // silently switching the rollback guard off; a negative one weakens it.
+  it.each([NaN, -1, 1.5, Infinity])('throws TypeError for memory.highestRevision = %s', (n) => {
+    expect(() =>
+      evaluateLicense(input({ memory: { ...EMPTY_MEMORY, highestRevision: n } }))
+    ).toThrow(TypeError);
   });
 });

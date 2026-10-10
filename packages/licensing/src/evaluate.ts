@@ -1,7 +1,7 @@
 import { findKey, type KeySet } from './keyset.js';
 import { verifyPayloadSignature } from './signing.js';
 import { parseUtc } from './timestamp.js';
-import type { LicensePayload } from './types.js';
+import type { ExpiryMode, LicensePayload, SubscriptionStatus } from './types.js';
 
 export type LicenseState = 'VALID' | 'GRACE' | 'EXPIRED' | 'INVALID';
 export type InvalidReason =
@@ -40,8 +40,19 @@ export type LicenseEvaluation =
 
 const DEFAULT_CLOCK_TOLERANCE_MS = 600_000;
 
-const STATUSES = ['trial', 'active', 'past_due', 'suspended', 'cancelled'];
-const EXPIRY_MODES = ['hard_lock', 'safe_mode'];
+// Strict on purpose: an unknown subscription_status or expiry_mode value fails
+// closed as bad_format. Spec 4.2's "ignore unknown fields" covers unknown fields
+// and module keys, not unknown values of a known field: a verifier cannot know
+// whether a new status means "locked" or "open", so a new value needs a format bump.
+// `satisfies` keeps these lists in step with the exported types.
+const STATUSES = [
+  'trial',
+  'active',
+  'past_due',
+  'suspended',
+  'cancelled',
+] as const satisfies readonly SubscriptionStatus[];
+const EXPIRY_MODES = ['hard_lock', 'safe_mode'] as const satisfies readonly ExpiryMode[];
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -60,10 +71,10 @@ function isPayload(v: unknown): v is LicensePayload {
   ];
   if (!strings.every((k) => typeof v[k] === 'string')) return false;
   if (typeof v.revision !== 'number' || !Number.isFinite(v.revision)) return false;
-  if (typeof v.subscription_status !== 'string' || !STATUSES.includes(v.subscription_status)) {
+  if (typeof v.subscription_status !== 'string' || !(STATUSES as readonly string[]).includes(v.subscription_status)) {
     return false;
   }
-  if (typeof v.expiry_mode !== 'string' || !EXPIRY_MODES.includes(v.expiry_mode)) return false;
+  if (typeof v.expiry_mode !== 'string' || !(EXPIRY_MODES as readonly string[]).includes(v.expiry_mode)) return false;
   if (!Array.isArray(v.modules) || !v.modules.every((m) => typeof m === 'string')) return false;
   if (!isRecord(v.limits)) return false;
   if (!Object.values(v.limits).every((n) => n === null || typeof n === 'number')) return false;
@@ -84,6 +95,12 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
   const tolerance = input.clockToleranceMs ?? DEFAULT_CLOCK_TOLERANCE_MS;
   const nowMs = now.getTime();
   if (Number.isNaN(nowMs)) throw new TypeError('now is an invalid Date');
+  // NaN or a negative would make `revision < highestRevision` false for every
+  // licence and silently disable the rollback guard; same reasoning as the
+  // timestamps below: bad memory is the caller's bug, so fail loudly.
+  if (!Number.isInteger(memory.highestRevision) || memory.highestRevision < 0) {
+    throw new TypeError('memory.highestRevision is not a non-negative integer');
+  }
   const memoryIssuedMs = checkMemoryTimestamp('maxIssuedAt', memory.maxIssuedAt);
   const memoryServerMs = checkMemoryTimestamp('lastServerTime', memory.lastServerTime);
 

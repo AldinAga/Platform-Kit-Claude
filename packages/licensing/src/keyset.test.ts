@@ -134,5 +134,40 @@ describe('acceptKeySet', () => {
         badFormat
       );
     });
+    // Each of these is correctly signed, so only the structural check can reject
+    // them; a signature failure would report a different reason.
+    it('rejects an empty key list, which would revoke every key', () => {
+      expect(acceptKeySet(signKeySet(payloadWith([]), k1Signer), t)).toEqual(badFormat);
+    });
+    it('rejects an entry whose active_from is after its active_until', () => {
+      const backwards = {
+        ...k1Entry,
+        active_from: '2026-06-01T00:00:00Z',
+        active_until: '2026-01-01T00:00:00Z',
+      };
+      expect(acceptKeySet(signKeySet(payloadWith([backwards]), k1Signer), t)).toEqual(badFormat);
+    });
+    it('rejects a duplicate key_id within one set', () => {
+      const twin = { ...k1Entry, public_key: pair2.publicKey };
+      expect(acceptKeySet(signKeySet(payloadWith([k1Entry, twin]), k1Signer), t)).toEqual(
+        badFormat
+      );
+    });
+    it('rejects a non-UTC active_from', () => {
+      const loose = { ...k1Entry, active_from: '2026-01-01' };
+      expect(acceptKeySet(signKeySet(payloadWith([loose]), k1Signer), t)).toEqual(badFormat);
+    });
+    it('rejects an unparsable active_until', () => {
+      const loose = { ...k1Entry, active_until: 'garbage' };
+      expect(acceptKeySet(signKeySet(payloadWith([loose]), k1Signer), t)).toEqual(badFormat);
+    });
+    it('rejects an impossible calendar date in a key timestamp', () => {
+      const loose = { ...k1Entry, active_from: '2026-02-30T00:00:00Z' };
+      expect(acceptKeySet(signKeySet(payloadWith([loose]), k1Signer), t)).toEqual(badFormat);
+    });
+    it('rejects a set issued at an impossible calendar date', () => {
+      const s = signKeySet(payloadWith([k1Entry], '2026-02-30T00:00:00Z'), k1Signer);
+      expect(acceptKeySet(s, t)).toEqual(badFormat);
+    });
   });
 });
