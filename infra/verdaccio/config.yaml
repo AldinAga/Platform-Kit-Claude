@@ -1,0 +1,32 @@
+# Private registry for the @platform/* packages.
+# The same file is used by the Docker setup (mounted at /verdaccio/conf) and by
+# the npx fallback; `storage` is relative to this file's directory.
+storage: ./storage
+
+auth:
+  htpasswd:
+    file: ./htpasswd
+    # One account only: the registry holds licensing code, so open signup would
+    # let anyone on the LAN publish. Raised temporarily only to create the
+    # first user, then pinned to 1.
+    max_users: 1
+
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+
+packages:
+  # No proxy here on purpose: if @platform/* could fall through to npmjs, someone
+  # could publish a same-named package publicly and have it installed instead.
+  '@platform/*':
+    access: $authenticated
+    publish: $authenticated
+    unpublish: $authenticated
+
+  '**':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+    proxy: npmjs
+
+log: { type: stdout, format: pretty, level: http }

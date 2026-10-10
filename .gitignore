@@ -1,3 +1,6 @@
 node_modules/
 dist/
 .env
+infra/verdaccio/storage/
+infra/verdaccio/htpasswd
+.npmrc

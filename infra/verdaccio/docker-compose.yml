@@ -1,0 +1,17 @@
+# Private npm registry for @platform/* packages (NAS / Docker way).
+# Pinned to an exact 6.x tag so a pull cannot silently change registry behaviour.
+services:
+  verdaccio:
+    image: verdaccio/verdaccio:6.10.5
+    container_name: platform-verdaccio
+    restart: unless-stopped
+    ports:
+      - '4873:4873'
+    volumes:
+      - verdaccio-storage:/verdaccio/storage
+      - ./config.docker.yaml:/verdaccio/conf/config.yaml:ro
+      - verdaccio-auth:/verdaccio/auth
+
+volumes:
+  verdaccio-storage:
+  verdaccio-auth:
