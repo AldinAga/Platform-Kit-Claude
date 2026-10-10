@@ -1,17 +1,29 @@
 # Private npm registry for @platform/* packages (NAS / Docker way).
 # Pinned to an exact 6.x tag so a pull cannot silently change registry behaviour.
 services:
+  # A fresh named volume is root-owned, but Verdaccio runs as UID 10001 and
+  # must write packages and htpasswd into it, so fix ownership once first.
+  verdaccio-init:
+    image: busybox:1.36.1
+    command: chown -R 10001:65533 /verdaccio/conf/storage
+    volumes:
+      - verdaccio-storage:/verdaccio/conf/storage
+
   verdaccio:
     image: verdaccio/verdaccio:6.10.5
     container_name: platform-verdaccio
     restart: unless-stopped
+    depends_on:
+      verdaccio-init:
+        condition: service_completed_successfully
     ports:
       - '4873:4873'
     volumes:
-      - verdaccio-storage:/verdaccio/storage
-      - ./config.docker.yaml:/verdaccio/conf/config.yaml:ro
-      - verdaccio-auth:/verdaccio/auth
+      - ./config.yaml:/verdaccio/conf/config.yaml:ro
+      - verdaccio-storage:/verdaccio/conf/storage
 
 volumes:
   verdaccio-storage:
-  verdaccio-auth:
+    # Pinned so the backup commands in README.md address the same volume
+    # regardless of the compose project name.
+    name: platform-kit-verdaccio-storage

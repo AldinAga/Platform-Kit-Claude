@@ -7,9 +7,14 @@ Only one user can exist (`max_users: 1`).
 
 ## Start
 
-Docker (the NAS way, `config.docker.yaml`, named volumes for storage and auth):
+Docker (the NAS way; the same `config.yaml`, one named volume
+`platform-kit-verdaccio-storage` holding packages and `htpasswd`; a one-shot init
+service fixes the volume's ownership for Verdaccio's UID 10001):
 
     docker compose -f infra/verdaccio/docker-compose.yml up -d
+
+On the NAS, replace `localhost` with the NAS host/port in `.npmrc`,
+`--registry` and the commands below.
 
 Without Docker (`config.yaml`, data under `infra/verdaccio/storage/`, gitignored):
 
@@ -25,7 +30,8 @@ Check it is up (expect `200`):
       -H 'content-type: application/json' -d '{"name":"<name>","password":"<password>"}'
 
 The response contains a `token`. Copy `.npmrc.example` to `.npmrc` (gitignored) and
-put the token in. A second signup is refused ("maximum amount of users reached").
+put the token in. Only the first signup works; a second `PUT` returns
+`{"error": "maximum amount of users reached"}`.
 
 ## Publish
 
@@ -47,13 +53,10 @@ Throwaway values for the registry on this machine. Never reuse them anywhere els
 
 ## Backup
 
-Everything that matters is the `storage` directory (packages) and the `htpasswd`
-file (the account). With Docker, copy them out of the volumes:
+Everything that matters is the `storage` directory (packages plus the `htpasswd`
+account file). With Docker, archive the pinned volume:
 
-    docker run --rm -v platform-kit_verdaccio-storage:/s -v "$PWD":/b alpine tar czf /b/verdaccio-storage.tgz -C /s .
-    docker run --rm -v platform-kit_verdaccio-auth:/s -v "$PWD":/b alpine tar czf /b/verdaccio-auth.tgz -C /s .
+    docker run --rm -v platform-kit-verdaccio-storage:/s -v "$PWD":/b busybox:1.36.1 tar czf /b/verdaccio-storage.tgz -C /s .
 
-(The volume prefix is the compose project name, normally the folder name; check
-with `docker volume ls`.) Without Docker, copy `infra/verdaccio/storage/` and
-`infra/verdaccio/htpasswd`. Backups contain package contents and the password
-hash, so keep them off shared drives.
+Without Docker, copy `infra/verdaccio/storage/`. Backups contain package contents
+and the password hash, so keep them off shared drives.

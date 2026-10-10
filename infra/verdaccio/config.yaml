@@ -1,14 +1,16 @@
 # Private registry for the @platform/* packages.
-# The same file is used by the Docker setup (mounted at /verdaccio/conf) and by
-# the npx fallback; `storage` is relative to this file's directory.
+# One file for both ways of running it: the npx run uses it from this folder,
+# and docker-compose.yml mounts it at /verdaccio/conf/config.yaml, so the
+# relative paths below resolve to /verdaccio/conf/storage in the container.
+# The htpasswd file lives inside storage so there is a single data volume.
 storage: ./storage
 
 auth:
   htpasswd:
-    file: ./htpasswd
+    file: ./storage/htpasswd
     # One account only: the registry holds licensing code, so open signup would
-    # let anyone on the LAN publish. Raised temporarily only to create the
-    # first user, then pinned to 1.
+    # let anyone on the LAN publish. The first signup succeeds, later ones are
+    # refused.
     max_users: 1
 
 uplinks:
