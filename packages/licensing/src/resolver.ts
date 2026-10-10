@@ -28,6 +28,8 @@ export interface AccessDecision {
 export function createAccessResolver(opts: {
   safeModeAllowed: ReadonlySet<string>;
 }): (evaluation: LicenseEvaluation, request: AccessRequest) => AccessDecision {
+  // Copied so the caller mutating its own Set later cannot change decisions.
+  const safeModeAllowed = new Set(opts.safeModeAllowed);
   return (evaluation, request) => {
     // Rules are first-hit-wins; order matters. INVALID has no payload to inspect.
     if (evaluation.state === 'INVALID') return { allowed: false, reason: 'invalid_license' };
@@ -41,11 +43,19 @@ export function createAccessResolver(opts: {
     if (evaluation.state === 'VALID') return { allowed: true, reason: 'ok' };
     if (evaluation.state === 'GRACE') return { allowed: true, reason: 'grace' };
 
-    if (evaluation.payload.expiry_mode === 'hard_lock') {
-      return { allowed: false, reason: 'expired_hard_lock' };
+    if (evaluation.state === 'EXPIRED') {
+      if (evaluation.payload.expiry_mode === 'hard_lock') {
+        return { allowed: false, reason: 'expired_hard_lock' };
+      }
+      return safeModeAllowed.has(request.action)
+        ? { allowed: true, reason: 'safe_mode_allowed' }
+        : { allowed: false, reason: 'safe_mode_blocked' };
     }
-    return opts.safeModeAllowed.has(request.action)
-      ? { allowed: true, reason: 'safe_mode_allowed' }
-      : { allowed: false, reason: 'safe_mode_blocked' };
+
+    // A state added later must be a compile error here, and fail closed at
+    // runtime rather than being mistaken for EXPIRED and allowed in safe mode.
+    const _exhaustive: never = evaluation;
+    void _exhaustive;
+    return { allowed: false, reason: 'invalid_license' };
   };
 }
