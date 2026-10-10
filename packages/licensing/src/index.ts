@@ -29,3 +29,5 @@ export type {
   EvaluateInput,
   LicenseEvaluation,
 } from './evaluate.js';
+export { createAccessResolver } from './resolver.js';
+export type { AccessRequest, AccessReason, AccessDecision } from './resolver.js';
