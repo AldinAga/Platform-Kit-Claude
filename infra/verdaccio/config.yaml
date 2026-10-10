@@ -1,0 +1,34 @@
+# Private registry for the @platform/* packages.
+# One file for both ways of running it: the npx run uses it from this folder,
+# and docker-compose.yml mounts it at /verdaccio/conf/config.yaml, so the
+# relative paths below resolve to /verdaccio/conf/storage in the container.
+# The htpasswd file lives inside storage so there is a single data volume.
+storage: ./storage
+
+auth:
+  htpasswd:
+    file: ./storage/htpasswd
+    # One account only: the registry holds licensing code, so open signup would
+    # let anyone on the LAN publish. The first signup succeeds, later ones are
+    # refused.
+    max_users: 1
+
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+
+packages:
+  # No proxy here on purpose: if @platform/* could fall through to npmjs, someone
+  # could publish a same-named package publicly and have it installed instead.
+  '@platform/*':
+    access: $authenticated
+    publish: $authenticated
+    unpublish: $authenticated
+
+  '**':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+    proxy: npmjs
+
+log: { type: stdout, format: pretty, level: http }

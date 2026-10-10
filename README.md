@@ -1,0 +1,38 @@
+# platform-kit
+
+Shared SDK for the multi-product licensing platform. A pnpm workspace with two
+packages:
+
+- `@platform/licensing`: licence and key-set signing and verification. The
+  contract is `packages/licensing/SPEC.md`, with conformance vectors in
+  `packages/licensing/vectors/`.
+- `@platform/money`: integer minor-unit money arithmetic and formatting.
+
+`@platform/licensing` is **Node-only** (Node 20 or later): it uses `node:crypto`
+and `Buffer`, so it cannot run in a browser or a bundler's browser build.
+`@platform/money` uses no Node APIs but is only tested on Node.
+
+```bash
+pnpm install
+pnpm test
+pnpm test:scripts   # the publish guard's own tests
+```
+
+## Publishing
+
+Packages go only to the private Verdaccio registry (`infra/verdaccio/README.md`).
+The `@platform` scope is **not** owned on npmjs.org, so a public publish would put
+the code where anyone can read it and someone else could squat the name. Each
+package's `prepublishOnly` runs `scripts/guard-registry.mjs` (then build and test),
+which refuses unless `--registry` names a non-public registry:
+
+```bash
+npm_config_git_checks=false pnpm -r publish --registry http://localhost:4873
+```
+
+In PowerShell: `$env:npm_config_git_checks='false'; pnpm -r publish --registry http://localhost:4873`.
+
+`git-checks` is turned off through the environment rather than `--no-git-checks`
+because pnpm 9.6 forwards that flag to the npm CLI it publishes with, and npm 12
+rejects it as an unknown option. There is no `publishConfig.registry`: it would pin
+one host and break publishing to the NAS.

@@ -1,0 +1,357 @@
+import { createPrivateKey, createPublicKey } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  EMPTY_MEMORY,
+  acceptKeySet,
+  evaluateLicense,
+  signKeySet,
+  type InvalidReason,
+  type KeySet,
+  type KeySetRejection,
+  type PublicKeyEntry,
+  type LicensePayload,
+  type LicenseState,
+  type Signer,
+  type VerifierMemory,
+} from '../src/index.js';
+// Internal on purpose: several cases are licences signLicense would refuse to sign,
+// and they still need a valid signature so the verifier rule under test is reached.
+import { signPayload } from '../src/signing.js';
+
+export interface VectorCase {
+  name: string;
+  envelope: unknown;
+  input: { installation_id: string; memory: VerifierMemory; now: string };
+  expect: { state: LicenseState; reason?: InvalidReason };
+}
+
+export interface VectorFile {
+  format: 1;
+  warning: string;
+  trusted_keys: KeySet;
+  cases: VectorCase[];
+}
+
+export type KeySetVectorExpect =
+  | { ok: true; key_set: KeySet }
+  | { ok: false; reason: KeySetRejection };
+
+export interface KeySetVectorCase {
+  name: string;
+  trusted: KeySet;
+  signed: unknown;
+  expect: KeySetVectorExpect;
+}
+
+export interface KeySetVectorFile {
+  format: 1;
+  warning: string;
+  cases: KeySetVectorCase[];
+}
+
+const KEY_ID = 'test-vector-key';
+const KEY_ID_2 = 'test-vector-key-2';
+// Ed25519 signatures are deterministic, so these fixed seeds make every
+// regeneration byte-identical; that is what lets a test compare the committed
+// file against a fresh build. The keys are public knowledge and test-only.
+const SEED = Buffer.from(Array.from({ length: 32 }, (_, i) => i));
+const SEED_2 = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 32));
+const PKCS8_ED25519_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
+
+function testKey(keyId = KEY_ID, seed = SEED): { signer: Signer; publicKey: string } {
+  const der = Buffer.concat([PKCS8_ED25519_PREFIX, seed]);
+  const body = der.toString('base64').match(/.{1,64}/g)!.join('\n');
+  const privateKeyPem = `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----\n`;
+  const x = createPublicKey(createPrivateKey(privateKeyPem)).export({ format: 'jwk' }).x;
+  if (!x) throw new Error('test key has no public x');
+  return { signer: { keyId, privateKeyPem }, publicKey: x };
+}
+
+const INSTALLATION = 'inst-1';
+
+const BASE: LicensePayload = {
+  type: 'license',
+  license_id: 'lic-1',
+  revision: 1,
+  client_id: 'c-1',
+  product: 'hotel',
+  installation_id: INSTALLATION,
+  subscription_status: 'active',
+  modules: ['hotel.core'],
+  limits: { rooms: 40, users: null },
+  issued_at: '2026-10-10T08:00:00Z',
+  valid_until: '2026-11-09T08:00:00Z',
+  grace_until: '2026-11-16T08:00:00Z',
+  expiry_mode: 'safe_mode',
+  claims: { property_name: 'Vila Lipa' },
+};
+
+export function buildVectors(): VectorFile {
+  const { signer, publicKey } = testKey();
+  const issue = (overrides: Partial<LicensePayload> = {}) =>
+    signPayload({ ...BASE, ...overrides }, signer);
+
+  const cases: VectorCase[] = [];
+  const add = (
+    name: string,
+    envelope: unknown,
+    now: string,
+    expected: VectorCase['expect'],
+    extra: { installation_id?: string; memory?: VerifierMemory } = {}
+  ): void => {
+    cases.push({
+      name,
+      envelope,
+      input: {
+        installation_id: extra.installation_id ?? INSTALLATION,
+        memory: extra.memory ?? { ...EMPTY_MEMORY },
+        now,
+      },
+      expect: expected,
+    });
+  };
+
+  add('valid', issue(), '2026-10-15T00:00:00Z', { state: 'VALID' });
+  add('boundary_valid_until', issue(), BASE.valid_until, { state: 'VALID' });
+  add('grace', issue(), '2026-11-12T00:00:00Z', { state: 'GRACE' });
+  add('boundary_grace_until', issue(), BASE.grace_until, { state: 'GRACE' });
+  add('expired_hard_lock', issue({ expiry_mode: 'hard_lock' }), '2026-11-20T00:00:00Z', {
+    state: 'EXPIRED',
+  });
+  add('expired_safe_mode', issue({ expiry_mode: 'safe_mode' }), '2026-11-20T00:00:00Z', {
+    state: 'EXPIRED',
+  });
+  add('suspended_is_expired', issue({ subscription_status: 'suspended' }), '2026-10-15T00:00:00Z', {
+    state: 'EXPIRED',
+  });
+  // Unknown fields are signed like any other, so this proves a verifier ignores
+  // them rather than rejecting the licence or dropping them before verifying.
+  add(
+    'unknown_fields_and_modules',
+    issue({
+      modules: ['hotel.core', 'future.module'],
+      extra_field: { nested: [1, 2, 3] },
+    } as Partial<LicensePayload>),
+    '2026-10-15T00:00:00Z',
+    { state: 'VALID' }
+  );
+  add(
+    'diacritics_in_claims',
+    issue({ claims: { naziv: 'Ćevapdžinica Đurđa — Šabac' } }),
+    '2026-10-15T00:00:00Z',
+    { state: 'VALID' }
+  );
+  // JCS sorts member names by UTF-16 code units. A port that sorts by code point
+  // puts U+FFFF before U+1F600 (whose UTF-16 form starts 0xD83D) and computes
+  // different bytes, so this valid licence comes out bad_signature there.
+  add(
+    'claims_utf16_sort_order',
+    issue({ claims: { '\uFFFF': 'bmp', '😀': 'astral' } }),
+    '2026-10-15T00:00:00Z',
+    { state: 'VALID' }
+  );
+
+  add('bad_format_version', { ...issue(), format: 2 }, '2026-10-15T00:00:00Z', {
+    state: 'INVALID',
+    reason: 'bad_format',
+  });
+  // A non-integer revision would poison the verifier's persisted memory, so it is
+  // rejected as a format error before anything is stored.
+  add('fractional_revision', issue({ revision: 1.5 }), '2026-10-15T00:00:00Z', {
+    state: 'INVALID',
+    reason: 'bad_format',
+  });
+  add('unknown_key', { ...issue(), key_id: 'some-other-key' }, '2026-10-15T00:00:00Z', {
+    state: 'INVALID',
+    reason: 'unknown_key',
+  });
+  // Valid signature, but the key was not yet active at the licence's issued_at.
+  add(
+    'key_not_yet_active',
+    issue({ issued_at: '2025-12-31T00:00:00Z' }),
+    '2026-10-15T00:00:00Z',
+    { state: 'INVALID', reason: 'unknown_key' }
+  );
+  const signed = issue();
+  add(
+    'bad_signature',
+    { ...signed, payload: { ...signed.payload, modules: ['hotel.core', 'hotel.channels'] } },
+    '2026-10-15T00:00:00Z',
+    { state: 'INVALID', reason: 'bad_signature' }
+  );
+  add('wrong_installation', issue(), '2026-10-15T00:00:00Z', {
+    state: 'INVALID',
+    reason: 'wrong_installation',
+  }, { installation_id: 'inst-2' });
+  add(
+    'stale_revision',
+    issue({ revision: 3 }),
+    '2026-10-15T00:00:00Z',
+    { state: 'INVALID', reason: 'stale_revision' },
+    { memory: { ...EMPTY_MEMORY, highestRevision: 5 } }
+  );
+  add('bad_dates', issue({ grace_until: '2026-11-01T00:00:00Z' }), '2026-10-15T00:00:00Z', {
+    state: 'INVALID',
+    reason: 'bad_dates',
+  });
+  // Matches the timestamp shape but is not a real day; must not be read as
+  // 2026-03-02 the way a lenient date parser would.
+  add(
+    'impossible_calendar_date',
+    issue({ valid_until: '2026-02-30T00:00:00Z' }),
+    '2026-10-15T00:00:00Z',
+    { state: 'INVALID', reason: 'bad_dates' }
+  );
+  // One second beyond the 10 minute tolerance before issued_at.
+  add('clock_rollback', issue(), '2026-10-10T07:49:59Z', {
+    state: 'INVALID',
+    reason: 'clock_rollback',
+  });
+  add(
+    'future_issued_at',
+    issue({
+      issued_at: '2026-12-01T00:00:00Z',
+      valid_until: '2027-01-01T00:00:00Z',
+      grace_until: '2027-01-08T00:00:00Z',
+    }),
+    '2026-10-15T00:00:00Z',
+    { state: 'INVALID', reason: 'clock_rollback' }
+  );
+
+  // The file is a contract: a case whose recorded expectation disagrees with the
+  // reference implementation would publish a lie, so refuse to generate it.
+  const trusted: KeySet = {
+    issued_at: '2026-01-01T00:00:00Z',
+    keys: [
+      {
+        key_id: KEY_ID,
+        public_key: publicKey,
+        active_from: '2026-01-01T00:00:00Z',
+        active_until: null,
+      },
+    ],
+  };
+  for (const c of cases) {
+    const r = evaluateLicense({
+      envelope: c.envelope,
+      installationId: c.input.installation_id,
+      keySet: trusted,
+      memory: c.input.memory,
+      now: new Date(c.input.now),
+    });
+    const reason = r.state === 'INVALID' ? r.reason : undefined;
+    if (r.state !== c.expect.state || reason !== c.expect.reason) {
+      throw new Error(`vector ${c.name} disagrees with the reference implementation`);
+    }
+  }
+
+  return {
+    format: 1,
+    warning: "TEST KEY ONLY. Never trust key_id 'test-vector-key' in production.",
+    trusted_keys: trusted,
+    cases,
+  };
+}
+
+export function buildKeySetVectors(): KeySetVectorFile {
+  const k1 = testKey();
+  const k2 = testKey(KEY_ID_2, SEED_2);
+  const entry = (
+    key_id: string,
+    public_key: string,
+    active_from = '2026-01-01T00:00:00Z',
+    active_until: string | null = null
+  ): PublicKeyEntry => ({ key_id, public_key, active_from, active_until });
+  const k1Open = entry(KEY_ID, k1.publicKey);
+  const k2Open = entry(KEY_ID_2, k2.publicKey, '2026-10-10T00:00:00Z');
+  const ROOT: KeySet = { issued_at: '2026-01-01T00:00:00Z', keys: [k1Open] };
+  const ISSUED = '2026-10-10T00:00:00Z';
+  const rotation = { type: 'keyset' as const, issued_at: ISSUED, keys: [k1Open, k2Open] };
+  // signPayload, not signKeySet, for sets the signer would refuse: they still need a
+  // valid signature so the verifier's own structural rule is what rejects them.
+  const raw = (payload: unknown, signer = k1.signer) => signPayload(payload, signer);
+
+  const cases: KeySetVectorCase[] = [];
+  const add = (name: string, signed: unknown, expect: KeySetVectorExpect, trusted = ROOT) =>
+    cases.push({ name, trusted, signed, expect });
+
+  const accepted = signKeySet(rotation, k1.signer);
+  add('accept', accepted, { ok: true, key_set: { issued_at: ISSUED, keys: rotation.keys } });
+  add('untrusted_signer', signKeySet(rotation, k2.signer), { ok: false, reason: 'unknown_key' });
+  // Rule 4: a trusted key with an end date is retiring and may not sign sets, even
+  // inside its window, or its holder could backdate one there.
+  add(
+    'retiring_signer',
+    accepted,
+    { ok: false, reason: 'unknown_key' },
+    { ...ROOT, keys: [entry(KEY_ID, k1.publicKey, '2026-01-01T00:00:00Z', '2026-12-31T00:00:00Z')] }
+  );
+  add(
+    'tampered',
+    { ...accepted, payload: { ...accepted.payload, keys: [k1Open, { ...k2Open, key_id: 'evil' }] } },
+    { ok: false, reason: 'bad_signature' }
+  );
+  add('empty_keys', raw({ ...rotation, keys: [] }), { ok: false, reason: 'bad_format' });
+  add(
+    'duplicate_key_id',
+    raw({ ...rotation, keys: [k1Open, { ...k2Open, key_id: KEY_ID }] }),
+    { ok: false, reason: 'bad_format' }
+  );
+  add(
+    'reversed_window',
+    raw({
+      ...rotation,
+      keys: [k1Open, { ...k2Open, active_from: '2026-12-01T00:00:00Z', active_until: '2026-11-01T00:00:00Z' }],
+    }),
+    { ok: false, reason: 'bad_format' }
+  );
+  // Rule 6: an authentic set that is not strictly newer than the trusted one.
+  add('replay_same_issued_at', accepted, { ok: false, reason: 'stale_keyset' }, {
+    issued_at: ISSUED,
+    keys: [k1Open],
+  });
+  add('replay_older_issued_at', accepted, { ok: false, reason: 'stale_keyset' }, {
+    issued_at: '2026-11-01T00:00:00Z',
+    keys: [k1Open],
+  });
+  // A correctly signed payload claiming to be a licence must never become trust.
+  add('wrong_type', raw({ ...rotation, type: 'license' }), { ok: false, reason: 'bad_format' });
+
+  // Same rule as the licence vectors: refuse to publish an expectation the
+  // reference implementation disagrees with.
+  for (const c of cases) {
+    const r = acceptKeySet(c.signed, c.trusted);
+    const expected = c.expect.ok
+      ? { ok: true, keySet: c.expect.key_set }
+      : { ok: false, reason: c.expect.reason };
+    if (JSON.stringify(r) !== JSON.stringify(expected)) {
+      throw new Error(`key-set vector ${c.name} disagrees with the reference implementation`);
+    }
+  }
+
+  return {
+    format: 1,
+    warning:
+      "TEST KEYS ONLY. Never trust key_id 'test-vector-key' or 'test-vector-key-2' in production.",
+    cases,
+  };
+}
+
+function write(relative: string, data: unknown): void {
+  const out = fileURLToPath(new URL(relative, import.meta.url));
+  mkdirSync(dirname(out), { recursive: true });
+  // U+FFFF is a noncharacter that editors and terminals render as nothing or
+  // replace; escaping it keeps the sort-order vector visible and intact. The escape
+  // is plain JSON, so parsers read back the same string.
+  const text = JSON.stringify(data, null, 2).replace(/\uFFFF/g, '\\uffff');
+  writeFileSync(out, `${text}\n`, 'utf8');
+}
+
+function main(): void {
+  write('../vectors/license-v1.json', buildVectors());
+  write('../vectors/keyset-v1.json', buildKeySetVectors());
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

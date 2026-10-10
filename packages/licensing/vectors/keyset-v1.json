@@ -1,0 +1,419 @@
+{
+  "format": 1,
+  "warning": "TEST KEYS ONLY. Never trust key_id 'test-vector-key' or 'test-vector-key-2' in production.",
+  "cases": [
+    {
+      "name": "accept",
+      "trusted": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      },
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "keyset",
+          "issued_at": "2026-10-10T00:00:00Z",
+          "keys": [
+            {
+              "key_id": "test-vector-key",
+              "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+              "active_from": "2026-01-01T00:00:00Z",
+              "active_until": null
+            },
+            {
+              "key_id": "test-vector-key-2",
+              "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+              "active_from": "2026-10-10T00:00:00Z",
+              "active_until": null
+            }
+          ]
+        },
+        "signature": "EALWM-www_3pcJFRGaFa3XH5sSBhBmQhvGbaTxYYFSREQTc_oSTVP8mk7Z5C0BfDz_0PtEgOd8wE3NFc66uVCA"
+      },
+      "expect": {
+        "ok": true,
+        "key_set": {
+          "issued_at": "2026-10-10T00:00:00Z",
+          "keys": [
+            {
+              "key_id": "test-vector-key",
+              "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+              "active_from": "2026-01-01T00:00:00Z",
+              "active_until": null
+            },
+            {
+              "key_id": "test-vector-key-2",
+              "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+              "active_from": "2026-10-10T00:00:00Z",
+              "active_until": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "untrusted_signer",
+      "trusted": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      },
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key-2",
+        "payload": {
+          "type": "keyset",
+          "issued_at": "2026-10-10T00:00:00Z",
+          "keys": [
+            {
+              "key_id": "test-vector-key",
+              "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+              "active_from": "2026-01-01T00:00:00Z",
+              "active_until": null
+            },
+            {
+              "key_id": "test-vector-key-2",
+              "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+              "active_from": "2026-10-10T00:00:00Z",
+              "active_until": null
+            }
+          ]
+        },
+        "signature": "rlKXDYDhaSx8ViuJyeEPqxqKYZGIMeQ1chMlTn5Yz7rxiMwr86hUfENN-iCVYgDBDmP-n3CWD0Sr_AX9sWL0Aw"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "unknown_key"
+      }
+    },
+    {
+      "name": "retiring_signer",
+      "trusted": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": "2026-12-31T00:00:00Z"
+          }
+        ]
+      },
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "keyset",
+          "issued_at": "2026-10-10T00:00:00Z",
+          "keys": [
+            {
+              "key_id": "test-vector-key",
+              "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+              "active_from": "2026-01-01T00:00:00Z",
+              "active_until": null
+            },
+            {
+              "key_id": "test-vector-key-2",
+              "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+              "active_from": "2026-10-10T00:00:00Z",
+              "active_until": null
+            }
+          ]
+        },
+        "signature": "EALWM-www_3pcJFRGaFa3XH5sSBhBmQhvGbaTxYYFSREQTc_oSTVP8mk7Z5C0BfDz_0PtEgOd8wE3NFc66uVCA"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "unknown_key"
+      }
+    },
+    {
+      "name": "tampered",
+      "trusted": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      },
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "keyset",
+          "issued_at": "2026-10-10T00:00:00Z",
+          "keys": [
+            {
+              "key_id": "test-vector-key",
+              "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+              "active_from": "2026-01-01T00:00:00Z",
+              "active_until": null
+            },
+            {
+              "key_id": "evil",
+              "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+              "active_from": "2026-10-10T00:00:00Z",
+              "active_until": null
+            }
+          ]
+        },
+        "signature": "EALWM-www_3pcJFRGaFa3XH5sSBhBmQhvGbaTxYYFSREQTc_oSTVP8mk7Z5C0BfDz_0PtEgOd8wE3NFc66uVCA"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "bad_signature"
+      }
+    },
+    {
+      "name": "empty_keys",
+      "trusted": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      },
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "keyset",
+          "issued_at": "2026-10-10T00:00:00Z",
+          "keys": []
+        },
+        "signature": "3J_T7e74uBnxrCvcVbi7wzaeECxuDN_u1A40c70N5VM_K3RsLaGWyO9eL1o8_phgWf7sRvnNR3ixqTDUXP6xAQ"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "bad_format"
+      }
+    },
+    {
+      "name": "duplicate_key_id",
+      "trusted": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      },
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "keyset",
+          "issued_at": "2026-10-10T00:00:00Z",
+          "keys": [
+            {
+              "key_id": "test-vector-key",
+              "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+              "active_from": "2026-01-01T00:00:00Z",
+              "active_until": null
+            },
+            {
+              "key_id": "test-vector-key",
+              "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+              "active_from": "2026-10-10T00:00:00Z",
+              "active_until": null
+            }
+          ]
+        },
+        "signature": "ZGePYBFSgN38FBcuIacxj4Xk3J5GVDW3a15ZVFb_A4rQ92xu1Tr5UXIrswTWi9UuIvjUgQuxkwe6oV30YmNHCA"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "bad_format"
+      }
+    },
+    {
+      "name": "reversed_window",
+      "trusted": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      },
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "keyset",
+          "issued_at": "2026-10-10T00:00:00Z",
+          "keys": [
+            {
+              "key_id": "test-vector-key",
+              "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+              "active_from": "2026-01-01T00:00:00Z",
+              "active_until": null
+            },
+            {
+              "key_id": "test-vector-key-2",
+              "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+              "active_from": "2026-12-01T00:00:00Z",
+              "active_until": "2026-11-01T00:00:00Z"
+            }
+          ]
+        },
+        "signature": "nnIG4lA-8yTmAWAgQWTpkKb5Hv5QBRaXt9VZoHTosl94MEf2QImXQRTwqEBMujToTwGoRlKAwYS4595RrVjNCQ"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "bad_format"
+      }
+    },
+    {
+      "name": "replay_same_issued_at",
+      "trusted": {
+        "issued_at": "2026-10-10T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      },
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "keyset",
+          "issued_at": "2026-10-10T00:00:00Z",
+          "keys": [
+            {
+              "key_id": "test-vector-key",
+              "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+              "active_from": "2026-01-01T00:00:00Z",
+              "active_until": null
+            },
+            {
+              "key_id": "test-vector-key-2",
+              "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+              "active_from": "2026-10-10T00:00:00Z",
+              "active_until": null
+            }
+          ]
+        },
+        "signature": "EALWM-www_3pcJFRGaFa3XH5sSBhBmQhvGbaTxYYFSREQTc_oSTVP8mk7Z5C0BfDz_0PtEgOd8wE3NFc66uVCA"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "stale_keyset"
+      }
+    },
+    {
+      "name": "replay_older_issued_at",
+      "trusted": {
+        "issued_at": "2026-11-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      },
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "keyset",
+          "issued_at": "2026-10-10T00:00:00Z",
+          "keys": [
+            {
+              "key_id": "test-vector-key",
+              "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+              "active_from": "2026-01-01T00:00:00Z",
+              "active_until": null
+            },
+            {
+              "key_id": "test-vector-key-2",
+              "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+              "active_from": "2026-10-10T00:00:00Z",
+              "active_until": null
+            }
+          ]
+        },
+        "signature": "EALWM-www_3pcJFRGaFa3XH5sSBhBmQhvGbaTxYYFSREQTc_oSTVP8mk7Z5C0BfDz_0PtEgOd8wE3NFc66uVCA"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "stale_keyset"
+      }
+    },
+    {
+      "name": "wrong_type",
+      "trusted": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      },
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "license",
+          "issued_at": "2026-10-10T00:00:00Z",
+          "keys": [
+            {
+              "key_id": "test-vector-key",
+              "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+              "active_from": "2026-01-01T00:00:00Z",
+              "active_until": null
+            },
+            {
+              "key_id": "test-vector-key-2",
+              "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+              "active_from": "2026-10-10T00:00:00Z",
+              "active_until": null
+            }
+          ]
+        },
+        "signature": "X4wKgcIF-MtAQe3dM2Ngyx_UdAh3CzmCjeNjUvPX-M3-OD-JEEBX9BWcdiw2wqdNdrJKEGWRBrDcCQkDb3j9Dw"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "bad_format"
+      }
+    }
+  ]
+}

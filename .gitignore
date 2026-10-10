@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.env
+infra/verdaccio/storage/
+.npmrc
+infra/verdaccio/LOCAL-CREDENTIALS.md
