@@ -48,10 +48,9 @@ and CJS consumers get `index.d.cts` types.
 
 ## Local test credentials (localhost only)
 
-- user: `platform-test`
-- password: `954faed903ef39f45c525737`
-
-Throwaway values for the registry on this machine. Never reuse them anywhere else.
+Create a throwaway user for the local registry as shown above and keep its
+username and password in `infra/verdaccio/LOCAL-CREDENTIALS.md`, which is
+gitignored. Never commit registry credentials, and never reuse them elsewhere.
 
 ## Backup
 
