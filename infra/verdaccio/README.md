@@ -93,21 +93,28 @@ Komande ostaju na engleskom. `<NAS-IP>` je LAN adresa vašeg NAS-a.
 
 4. **Napravite nalog sa svog računara** (ne na NAS-u):
 
-        npm adduser --registry http://<NAS-IP>:4873
+        npm login --auth-type=legacy --registry http://<NAS-IP>:4873
 
-   Lozinku kucate sami; nikome je ne šaljete niti je upisujete u chat. Posle prvog
-   naloga registracija je zatvorena (`max_users: 1`). Token koji `npm adduser`
+   (npm 12 više nema komandu `adduser`; `npm login` u legacy režimu na Verdaccio-u
+   pravi nalog ako još ne postoji.) Lozinku kucate sami; nikome je ne šaljete niti
+   je upisujete u chat. Posle prvog naloga registracija je zatvorena
+   (`max_users: 1`). Token koji `npm login`
    upiše u vaš `~/.npmrc` važi za ovaj registar; u projektima koji instaliraju
    `@platform/*` potrebne su i linije iz `.npmrc.example` sa NAS adresom umesto
    `localhost`.
 
 5. **Objavite pakete** sa svog računara, iz Platform Kit repozitorijuma:
 
-        npm_config_git_checks=false pnpm -r publish --registry http://<NAS-IP>:4873
+        cd packages/licensing
+        npm publish --registry http://<NAS-IP>:4873/ --@platform:registry=http://<NAS-IP>:4873/
+        cd ../money
+        npm publish --registry http://<NAS-IP>:4873/ --@platform:registry=http://<NAS-IP>:4873/
 
-   U PowerShell-u: `$env:npm_config_git_checks='false'; pnpm -r publish --registry http://<NAS-IP>:4873`.
-   Build i testovi se pokreću sami (`prepublishOnly`), a objava na javni npm
-   registar se odbija.
+   Oba flega su potrebna: lokalni `.npmrc` u repou usmerava scope `@platform` na
+   `localhost`, a scope registar ima prednost nad `--registry`, pa bi bez drugog
+   flega paket otišao na lokalni registar. `pnpm -r publish` ne prihvata flag za
+   scope, zato se objavljuje paket po paket preko npm-a. Build i testovi se
+   pokreću sami (`prepublishOnly`), a objava na javni npm registar se odbija.
 
 6. **Bekap.** Osnovni način je arhiva volumena (paketi i `htpasswd`). Preko SSH-a
    na NAS-u, iz foldera projekta:
@@ -128,7 +135,7 @@ Komande ostaju na engleskom. `<NAS-IP>` je LAN adresa vašeg NAS-a.
 
 ### Najčešći problemi
 
-- `EACCES` pri prvoj registraciji (`npm adduser`): `verdaccio-init` se nije
+- `EACCES` pri prvoj registraciji (`npm login`): `verdaccio-init` se nije
   izvršio pa volumen ostaje u vlasništvu root-a. Ponovo pokrenite projekat
   (Project → `platform-kit-verdaccio` → Action → Build/Restart) i proverite da je
   `verdaccio-init` završio sa "Exited (0)".
