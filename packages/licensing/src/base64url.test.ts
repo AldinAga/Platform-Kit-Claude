@@ -10,4 +10,12 @@ describe('base64url', () => {
   it('rejects characters outside the alphabet', () => {
     expect(() => fromBase64Url('AP+/AQ==')).toThrow();
   });
+  it('rejects input of length 1 mod 4', () => {
+    expect(() => fromBase64Url('A')).toThrow();
+  });
+  it('rejects non-zero trailing bits (non-canonical encoding)', () => {
+    // Canonical form of the single byte 0x01 is 'AQ'; 'AR' decodes to the same byte.
+    expect(() => fromBase64Url('AR')).toThrow();
+    expect(Array.from(fromBase64Url('AQ'))).toEqual([1]);
+  });
 });

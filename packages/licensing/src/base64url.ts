@@ -10,5 +10,11 @@ export function fromBase64Url(text: string): Uint8Array {
   if (!ALPHABET.test(text)) {
     throw new Error('fromBase64Url: character outside the base64url alphabet');
   }
-  return new Uint8Array(Buffer.from(text, 'base64url'));
+  const decoded = new Uint8Array(Buffer.from(text, 'base64url'));
+  // A signature input must have exactly one encoding. Buffer accepts a length of
+  // 1 mod 4 and non-zero trailing bits, so the round trip is the real check.
+  if (toBase64Url(decoded) !== text) {
+    throw new Error('fromBase64Url: non-canonical base64url');
+  }
+  return decoded;
 }

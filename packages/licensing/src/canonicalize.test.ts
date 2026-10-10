@@ -19,4 +19,15 @@ describe('canonicalize', () => {
   it('rejects undefined at the top level', () => {
     expect(() => canonicalize(undefined)).toThrow();
   });
+  it('rejects non-plain objects instead of signing them as {}', () => {
+    expect(() => canonicalize(new Date())).toThrow(TypeError);
+    expect(() => canonicalize(new Map([['a', 1]]))).toThrow(TypeError);
+    expect(() => canonicalize(new Set([1]))).toThrow(TypeError);
+    expect(() => canonicalize({ nested: new Date() })).toThrow(TypeError);
+  });
+  it('accepts a null-prototype object', () => {
+    const o = Object.create(null) as Record<string, unknown>;
+    o.k = 1;
+    expect(canonicalize(o)).toBe('{"k":1}');
+  });
 });

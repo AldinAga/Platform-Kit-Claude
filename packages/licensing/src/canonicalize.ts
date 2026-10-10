@@ -24,6 +24,12 @@ export function canonicalize(value: unknown): string {
       if (Array.isArray(value)) {
         return `[${value.map((item) => canonicalize(item)).join(',')}]`;
       }
+      // Date, Map, Set etc. have no own enumerable keys and would be signed as
+      // {}; refuse rather than sign something other than what was given.
+      const proto = Object.getPrototypeOf(value);
+      if (proto !== Object.prototype && proto !== null) {
+        throw new TypeError('canonicalize: non-plain object is not representable');
+      }
       // Default sort compares UTF-16 code units, which is what JCS requires.
       const keys = Object.keys(value as Record<string, unknown>).sort();
       const members = keys.map((key) => {
