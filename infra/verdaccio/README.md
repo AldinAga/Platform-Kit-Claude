@@ -60,3 +60,61 @@ account file). With Docker, archive the pinned volume:
 
 Without Docker, copy `infra/verdaccio/storage/`. Backups contain package contents
 and the password hash, so keep them off shared drives.
+
+## Synology
+
+Uputstvo za pokretanje registra na Synology NAS-u (DSM 7.2+ sa Container Manager-om).
+Komande ostaju na engleskom. `<NAS-IP>` je LAN adresa vašeg NAS-a.
+
+1. **Kopirajte folder na NAS.** Iz `infra/verdaccio/` kopirajte samo
+   `docker-compose.yml` i `config.yaml` (nikad lokalni `storage/` folder, jer sadrži
+   lokalni nalog i pakete) u npr. `/volume1/docker/verdaccio`, preko File Station-a
+   ili komandom:
+
+        scp docker-compose.yml config.yaml <korisnik>@<NAS-IP>:/volume1/docker/verdaccio/
+
+2. **Pokrenite projekat.** Container Manager → Project → Create:
+   - Project name: `platform-kit-verdaccio`
+   - Path: `/volume1/docker/verdaccio`
+   - Source: "Use existing docker-compose.yml"
+   - Build/Start.
+
+   Container Manager na DSM 7.2+ podržava `depends_on` sa uslovima iz compose-a.
+   Servis `verdaccio-init` (busybox, jednokratno podešava vlasništvo nad volumenom)
+   će posle starta biti u stanju "Exited (0)" i to je očekivano; `platform-verdaccio`
+   mora biti "Running".
+
+3. **Port 4873 samo u LAN-u.** Na ruteru NE pravite prosleđivanje (port forwarding)
+   za 4873. Opciono, u DSM-u: Control Panel → Security → Firewall, dodajte pravilo
+   koje dozvoljava TCP 4873 samo iz vaše LAN podmreže (npr. `192.168.1.0/24`) i
+   odbija ostalo.
+
+4. **Napravite nalog sa svog računara** (ne na NAS-u):
+
+        npm adduser --registry http://<NAS-IP>:4873
+
+   Lozinku kucate sami; nikome je ne šaljete niti je upisujete u chat. Posle prvog
+   naloga registracija je zatvorena (`max_users: 1`). Token koji `npm adduser`
+   upiše u vaš `~/.npmrc` važi za ovaj registar; u projektima koji instaliraju
+   `@platform/*` potrebne su i linije iz `.npmrc.example` sa NAS adresom umesto
+   `localhost`.
+
+5. **Objavite pakete** sa svog računara, iz Platform Kit repozitorijuma:
+
+        pnpm -r build
+        pnpm -r publish --registry http://<NAS-IP>:4873 --no-git-checks
+
+6. **Bekap.** Dodajte volumen u Hyper Backup. Docker imenovani volumen leži u
+   `/volume1/@docker/volumes/platform-kit-verdaccio-storage/_data` (u njemu su
+   paketi i `htpasswd`). Alternativa je komanda iz odeljka Backup iznad. Bekap
+   sadrži hash lozinke, pa ga čuvajte van deljenih foldera.
+
+### Najčešći problemi
+
+- `EACCES` pri prvoj registraciji (`npm adduser`): `verdaccio-init` se nije
+  izvršio pa volumen ostaje u vlasništvu root-a. Ponovo pokrenite projekat
+  (Project → `platform-kit-verdaccio` → Action → Build/Restart) i proverite da je
+  `verdaccio-init` završio sa "Exited (0)".
+- `401` pri `npm i @platform/...`: u `.npmrc` nedostaje linija sa tokenom za NAS
+  host, tj. `//<NAS-IP>:4873/:_authToken=<token>` (pored
+  `@platform:registry=http://<NAS-IP>:4873`).
