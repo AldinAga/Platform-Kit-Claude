@@ -84,6 +84,8 @@ describe('evaluateLicense', () => {
     ['bad_format', { envelope: { ...issue(), signature: 5 } }],
     ['bad_format', { envelope: tamper(issue(), { revision: '1' as never }) }],
     ['bad_format', { envelope: tamper(issue(), { modules: 'hotel.core' as never }) }],
+    ['bad_format', { envelope: issue({ revision: 1.5 }) }],
+    ['bad_format', { envelope: issue({ revision: -1 }) }],
     ['bad_format', { envelope: tamper(issue(), { limits: { rooms: 'many' } as never }) }],
     ['bad_format', { envelope: tamper(issue(), { subscription_status: 'weird' as never }) }],
     ['unknown_key', { keySet: { keys: [] } }],

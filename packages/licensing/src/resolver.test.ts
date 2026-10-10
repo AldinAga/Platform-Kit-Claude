@@ -112,6 +112,14 @@ describe('createAccessResolver', () => {
     });
   });
 
+  it('fails closed on an unknown expiry_mode instead of treating it as safe mode', () => {
+    const frozen = evaluation('EXPIRED', ['hotel.core'], 'frozen' as never);
+    expect(resolve(frozen, { module: 'hotel.core', action: 'stay.check_out' })).toEqual({
+      allowed: false,
+      reason: 'invalid_license',
+    });
+  });
+
   it('is not affected by later mutation of the caller Set', () => {
     const set = new Set(['stay.check_out']);
     const r = createAccessResolver({ safeModeAllowed: set });

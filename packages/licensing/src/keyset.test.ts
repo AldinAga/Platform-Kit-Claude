@@ -26,6 +26,12 @@ describe('findKey', () => {
   it('returns null for an unknown key id', () => {
     expect(findKey(keySet, 'nope', at('2026-03-01T00:00:00Z'))).toBeNull();
   });
+  it('matches nothing when a bound is malformed', () => {
+    const loose: KeySet = { keys: [{ ...entry, active_from: '2026-01-01' }] };
+    expect(findKey(loose, 'sig-1', at('2026-03-01T00:00:00Z'))).toBeNull();
+    const badUntil: KeySet = { keys: [{ ...entry, active_until: 'garbage' }] };
+    expect(findKey(badUntil, 'sig-1', at('2026-03-01T00:00:00Z'))).toBeNull();
+  });
   it('returns null for an invalid instant instead of matching', () => {
     expect(findKey(keySet, 'open', new Date('garbage'))).toBeNull();
   });
@@ -81,6 +87,15 @@ describe('acceptKeySet', () => {
   it('rejects a key set signed by a trusted key that was retired before issued_at', () => {
     const retired = mk('k1', pair1.publicKey, '2026-05-01T00:00:00Z');
     expect(acceptKeySet(signKeySet(payloadWith([k2Entry]), k1Signer), trusted([retired]))).toEqual({
+      ok: false,
+      reason: 'unknown_key',
+    });
+  });
+  // A key kept in the set with a closing date is retiring; if it could still sign sets,
+  // a leaked retired key could backdate one into its window.
+  it('rejects a key set signed by a trusted key that has an active_until, even inside its window', () => {
+    const closing = mk('k1', pair1.publicKey, '2026-12-31T00:00:00Z');
+    expect(acceptKeySet(signKeySet(payloadWith([k2Entry]), k1Signer), trusted([closing]))).toEqual({
       ok: false,
       reason: 'unknown_key',
     });

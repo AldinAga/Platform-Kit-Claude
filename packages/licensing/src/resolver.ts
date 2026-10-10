@@ -47,6 +47,11 @@ export function createAccessResolver(opts: {
       if (evaluation.payload.expiry_mode === 'hard_lock') {
         return { allowed: false, reason: 'expired_hard_lock' };
       }
+      // Explicit: an expiry_mode this version does not know must deny, not fall into
+      // safe mode (SPEC section 7).
+      if (evaluation.payload.expiry_mode !== 'safe_mode') {
+        return { allowed: false, reason: 'invalid_license' };
+      }
       return safeModeAllowed.has(request.action)
         ? { allowed: true, reason: 'safe_mode_allowed' }
         : { allowed: false, reason: 'safe_mode_blocked' };

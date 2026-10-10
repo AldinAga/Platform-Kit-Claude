@@ -44,7 +44,9 @@ const DEFAULT_CLOCK_TOLERANCE_MS = 600_000;
 // closed as bad_format. Spec 4.2's "ignore unknown fields" covers unknown fields
 // and module keys, not unknown values of a known field: a verifier cannot know
 // whether a new status means "locked" or "open", so a new value needs a format bump.
-// `satisfies` keeps these lists in step with the exported types.
+// "satisfies" proves every listed value is a valid member of the exported type; the
+// two assertions below prove the converse (no member is missing), so adding a value
+// to the type without updating the list is a compile error here.
 const STATUSES = [
   'trial',
   'active',
@@ -53,6 +55,12 @@ const STATUSES = [
   'cancelled',
 ] as const satisfies readonly SubscriptionStatus[];
 const EXPIRY_MODES = ['hard_lock', 'safe_mode'] as const satisfies readonly ExpiryMode[];
+
+type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const _statusesComplete: Equal<(typeof STATUSES)[number], SubscriptionStatus> = true;
+const _modesComplete: Equal<(typeof EXPIRY_MODES)[number], ExpiryMode> = true;
+void _statusesComplete;
+void _modesComplete;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -70,7 +78,11 @@ function isPayload(v: unknown): v is LicensePayload {
     'grace_until',
   ];
   if (!strings.every((k) => typeof v[k] === 'string')) return false;
-  if (typeof v.revision !== 'number' || !Number.isFinite(v.revision)) return false;
+  if (typeof v.revision !== 'number' || !Number.isInteger(v.revision) || v.revision < 0) {
+    // Integral and non-negative because it is stored in memory.highestRevision, which
+    // must satisfy the same rule; accepting 1.5 here would lock the installation out.
+    return false;
+  }
   if (typeof v.subscription_status !== 'string' || !(STATUSES as readonly string[]).includes(v.subscription_status)) {
     return false;
   }

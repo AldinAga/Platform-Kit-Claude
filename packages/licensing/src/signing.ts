@@ -38,6 +38,9 @@ export function verifyPayloadSignature(
   publicKey: string
 ): boolean {
   try {
+    // Node's JWK import accepts padding and non-zero trailing bits; hold the key to the
+    // same canonical encoding as signatures (SPEC 4.3) and the raw 32-byte length.
+    if (fromBase64Url(publicKey).length !== 32) return false;
     const key = createPublicKey({
       key: { kty: 'OKP', crv: 'Ed25519', x: publicKey },
       format: 'jwk',

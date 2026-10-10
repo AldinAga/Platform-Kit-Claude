@@ -25,8 +25,10 @@ export function findKey(keySet: KeySet, keyId: string, at: Date): PublicKeyEntry
   if (Number.isNaN(t)) return null;
   for (const entry of keySet.keys) {
     if (entry.key_id !== keyId) continue;
-    const from = Date.parse(entry.active_from);
-    const until = entry.active_until === null ? Infinity : Date.parse(entry.active_until);
+    // parseUtc, not Date.parse: a malformed bound in a host-supplied initial set must
+    // match nothing instead of whatever a lenient parser makes of it.
+    const from = parseUtc(entry.active_from);
+    const until = entry.active_until === null ? Infinity : parseUtc(entry.active_until);
     if (from <= t && t <= until) return entry;
   }
   return null;
@@ -67,10 +69,12 @@ function isKeyEntry(v: unknown): v is PublicKeyEntry {
 }
 
 /**
- * Accepts a new key set only if a key from the currently trusted set, active at the
- * set's issued_at, signed it. This is the only way an installation's trust moves, so
- * a leaked or retired key cannot introduce new keys. The accepted set replaces the
- * trusted one entirely: a key missing from it is revoked.
+ * Accepts a new key set only if its signing key is in the currently trusted set,
+ * active at the set's issued_at, AND open-ended there (active_until === null). A key
+ * that carries an end date is retiring; if it could still sign sets, whoever holds it
+ * could backdate a set into its window. A leaked current (open-ended) key stays fully
+ * trusted until a set that drops it is accepted; nothing here protects against that.
+ * The accepted set replaces the trusted one entirely: a key missing from it is revoked.
  */
 export function acceptKeySet(signed: unknown, trusted: KeySet): KeySetAcceptance {
   const bad = (reason: 'bad_format' | 'unknown_key' | 'bad_signature'): KeySetAcceptance => ({
@@ -101,7 +105,7 @@ export function acceptKeySet(signed: unknown, trusted: KeySet): KeySetAcceptance
   }
 
   const key = findKey(trusted, signed.key_id, new Date(issuedMs));
-  if (key === null) return bad('unknown_key');
+  if (key === null || key.active_until !== null) return bad('unknown_key');
   if (!verifyPayloadSignature(payload, signed.signature, key.public_key)) {
     return bad('bad_signature');
   }

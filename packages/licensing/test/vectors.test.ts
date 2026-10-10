@@ -51,6 +51,7 @@ describe('licence test vectors', () => {
       'unknown_fields_and_modules',
       'diacritics_in_claims',
       'bad_format_version',
+      'fractional_revision',
       'unknown_key',
       'key_not_yet_active',
       'bad_signature',

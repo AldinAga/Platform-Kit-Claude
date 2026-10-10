@@ -122,6 +122,12 @@ export function buildVectors(): VectorFile {
     state: 'INVALID',
     reason: 'bad_format',
   });
+  // A non-integer revision would poison the verifier's persisted memory, so it is
+  // rejected as a format error before anything is stored.
+  add('fractional_revision', issue({ revision: 1.5 }), '2026-10-15T00:00:00Z', {
+    state: 'INVALID',
+    reason: 'bad_format',
+  });
   add('unknown_key', { ...issue(), key_id: 'some-other-key' }, '2026-10-15T00:00:00Z', {
     state: 'INVALID',
     reason: 'unknown_key',

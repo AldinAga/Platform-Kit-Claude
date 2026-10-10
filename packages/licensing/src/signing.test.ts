@@ -52,4 +52,14 @@ describe('signing', () => {
     expect(verifyPayloadSignature(payload, '!!', generateSigningKeyPair().publicKey)).toBe(false);
     expect(verifyPayloadSignature(payload, 'AAAA', 'short')).toBe(false);
   });
+  // SPEC 4.3 holds public keys to canonical base64url too; Node's JWK import is lenient.
+  it('rejects a public key that is not canonical base64url', () => {
+    const { publicKey, privateKeyPem } = generateSigningKeyPair();
+    const env = signLicense(payload, { keyId: 'sig-1', privateKeyPem });
+    expect(verifyPayloadSignature(env.payload, env.signature, publicKey + '=')).toBe(false);
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const last = alphabet.indexOf(publicKey[publicKey.length - 1]!);
+    const twin = publicKey.slice(0, -1) + alphabet[last + 1];
+    expect(verifyPayloadSignature(env.payload, env.signature, twin)).toBe(false);
+  });
 });

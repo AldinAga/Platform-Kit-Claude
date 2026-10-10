@@ -42,7 +42,7 @@ verifier in another language canonicalises exactly the object it received under
 | Field                 | Type                       | Meaning                                                              |
 | --------------------- | -------------------------- | -------------------------------------------------------------------- |
 | `license_id`          | string                     | Identity of the licence.                                             |
-| `revision`            | finite number              | Monotonic counter; a verifier rejects a revision lower than the highest it has seen. |
+| `revision`            | non-negative integer       | Monotonic counter; a verifier rejects a revision lower than the highest it has seen. A fractional or negative value is `bad_format`. |
 | `client_id`           | string                     | Client in the Admin Panel.                                           |
 | `product`             | string                     | Product key.                                                         |
 | `installation_id`     | string                     | Installation the licence was issued to; any other installation rejects it. |
@@ -120,7 +120,7 @@ the input back. A signature with a second valid spelling is rejected as
 ### 4.4 Public key
 
 The public key is the **raw 32 bytes** of the Ed25519 public key, base64url
-encoded (43 characters). The private key, on the signing side, is PKCS#8 PEM.
+encoded (43 characters). The same canonical-encoding rule as section 4.3 applies: a key with padding, a non-canonical spelling or a decoded length other than 32 bytes does not verify anything. The private key, on the signing side, is PKCS#8 PEM.
 
 ## 5. Key sets
 
@@ -166,13 +166,17 @@ order, first failure wins:
    set would revoke every key for good; a reversed window can never match; a
    duplicate id would make lookup depend on entry order.
 4. The signing key is found in the **currently trusted** set by the lookup above,
-   with `at` = the set's `payload.issued_at` -> otherwise `unknown_key`.
+   with `at` = the set's `payload.issued_at`, **and its entry there has
+   `active_until: null`** -> otherwise `unknown_key`. A key that already carries an
+   end date is retiring and can no longer sign key sets, even inside its window;
+   otherwise whoever held it could backdate a set into that window.
 5. The signature over `JCS(payload)` verifies with that key -> otherwise
    `bad_signature`.
 
 On success the accepted set **replaces** the trusted one entirely. A key absent
-from it is revoked. Trust moves only this way: a leaked or retired key cannot
-introduce new keys because it cannot pass step 4 for a set issued after its window.
+from it is revoked. Trust moves only this way. A leaked **current** (open-ended) key remains fully
+trusted, including for key sets, until a set that drops it has been accepted; this
+specification makes no stronger claim.
 
 ## 6. Evaluating a licence
 
@@ -194,7 +198,7 @@ guard off. These checks happen before the rules below and do not produce a state
 
 | #   | Condition                                                                                                   | Result                      |
 | --- | ----------------------------------------------------------------------------------------------------------- | --------------------------- |
-| 1   | Envelope is not an object, `format != 1`, `key_id`/`signature` not strings, or the payload is missing a field of section 2, has a wrong type, has an unknown `subscription_status` / `expiry_mode`, or `limits` has a value that is neither a number nor `null` | `INVALID` / `bad_format` |
+| 1   | Envelope is not an object, `format != 1`, `key_id`/`signature` not strings, or the payload is missing a field of section 2, has a wrong type (`revision` must be a non-negative integer), has an unknown `subscription_status` / `expiry_mode`, or `limits` has a value that is neither a number nor `null` | `INVALID` / `bad_format` |
 | 2   | `issued_at` is unparsable, or no key matches `key_id` and is active at `issued_at` (section 5)               | `INVALID` / `unknown_key`   |
 | 3   | The signature does not verify (including any malformed or non-canonical signature, or a malformed public key) | `INVALID` / `bad_signature` |
 | 4   | `payload.installation_id != installationId`                                                                  | `INVALID` / `wrong_installation` |
