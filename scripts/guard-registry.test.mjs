@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test } from 'node:test';
-import { registryProblem } from './guard-registry.mjs';
+import { after, before, describe, test } from 'node:test';
+import { registryProblem } from './registry-check.mjs';
 
 const script = fileURLToPath(new URL('./guard-registry.mjs', import.meta.url));
 
@@ -45,4 +48,40 @@ test('allows the local and NAS registries', () => {
     const p = run(r);
     assert.equal(p.status, 0, `${r}: ${p.stderr}`);
   }
+});
+
+// A guard that only runs when import.meta.url equals argv[1] does nothing when the
+// scripts folder is reached through a junction or symlink (ESM resolves the real
+// path, argv[1] is not resolved), and then exits 0: a publish guard failing open.
+// Reaching it through a junction must still refuse.
+describe('through a junction to the scripts folder', () => {
+  let dir;
+  let viaJunction;
+  before(() => {
+    dir = mkdtempSync(join(tmpdir(), 'guard-junction-'));
+    const link = join(dir, 'linked-scripts');
+    symlinkSync(dirname(script), link, 'junction');
+    viaJunction = join(link, 'guard-registry.mjs');
+  });
+  after(() => {
+    // rmSync on a junction removes the link, not the target's contents.
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const runVia = (registry) => {
+    const env = { ...process.env, npm_config_registry: registry };
+    return spawnSync(process.execPath, [viaJunction], { env, encoding: 'utf8' });
+  };
+
+  test('still refuses the public npm registry', () => {
+    const p = runVia('https://registry.npmjs.org/');
+    assert.equal(p.status, 1, p.stdout + p.stderr);
+    assert.match(p.stderr, /refusing to publish/);
+  });
+
+  test('still allows localhost', () => {
+    const p = runVia('http://localhost:4873/');
+    assert.equal(p.status, 0, p.stderr);
+    assert.match(p.stdout, /publishing to/);
+  });
 });

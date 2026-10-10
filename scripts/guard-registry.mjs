@@ -8,33 +8,16 @@
 // unset we refuse rather than guess: the fallback would be the public registry.
 // There is deliberately no publishConfig.registry in the packages, because it
 // would pin one host and break publishing to the NAS.
-import { fileURLToPath } from 'node:url';
+//
+// The check runs unconditionally at top level. An earlier "only when run directly"
+// test (import.meta.url vs argv[1]) silently did nothing, and exited 0, when the
+// path went through a junction or symlink: a guard must fail closed, not open.
+// The decision lives in registry-check.mjs so tests can import it without running this.
+import { registryProblem } from './registry-check.mjs';
 
-// The public registry and its common mirror of it.
-const PUBLIC_HOSTS = ['npmjs.org', 'npmjs.com', 'yarnpkg.com'];
-
-/** A human-readable reason to refuse, or null when the registry is allowed. */
-export function registryProblem(value) {
-  if (!value) {
-    return 'no registry is set; publish with --registry http://localhost:4873 (or the NAS address)';
-  }
-  let host;
-  try {
-    host = new URL(value).hostname.toLowerCase();
-  } catch {
-    return `registry "${value}" is not a URL`;
-  }
-  if (PUBLIC_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) {
-    return `registry "${value}" is the public npm registry; @platform packages are private`;
-  }
-  return null;
+const problem = registryProblem(process.env.npm_config_registry);
+if (problem) {
+  console.error(`guard-registry: refusing to publish: ${problem}`);
+  process.exit(1);
 }
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const problem = registryProblem(process.env.npm_config_registry);
-  if (problem) {
-    console.error(`guard-registry: refusing to publish: ${problem}`);
-    process.exit(1);
-  }
-  console.log(`guard-registry: publishing to ${process.env.npm_config_registry}`);
-}
+console.log(`guard-registry: publishing to ${process.env.npm_config_registry}`);
