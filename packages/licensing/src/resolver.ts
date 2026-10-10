@@ -54,7 +54,9 @@ export function createAccessResolver(opts: {
 
     // A state added later must be a compile error here, and fail closed at
     // runtime rather than being mistaken for EXPIRED and allowed in safe mode.
-    const _exhaustive: never = evaluation;
+    // Checked on `.state` because the evaluation union groups three states in
+    // one member, so the object itself does not narrow.
+    const _exhaustive: never = evaluation.state;
     void _exhaustive;
     return { allowed: false, reason: 'invalid_license' };
   };
