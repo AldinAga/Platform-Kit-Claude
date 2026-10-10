@@ -26,7 +26,8 @@
   "scripts": {
     "build": "tsup",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "node ../../scripts/guard-registry.mjs && pnpm run build && pnpm run test"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",

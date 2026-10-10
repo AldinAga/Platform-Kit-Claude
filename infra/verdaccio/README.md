@@ -35,8 +35,10 @@ put the token in. Only the first signup works; a second `PUT` returns
 
 ## Publish
 
-    pnpm -r build
-    pnpm -r publish --registry http://localhost:4873 --no-git-checks
+    npm_config_git_checks=false pnpm -r publish --registry http://localhost:4873
+
+`prepublishOnly` builds, tests and refuses any public npm registry; see the root
+`README.md` for why `git-checks` is set through the environment.
 
 ## Consume from a project
 
@@ -101,8 +103,11 @@ Komande ostaju na engleskom. `<NAS-IP>` je LAN adresa vašeg NAS-a.
 
 5. **Objavite pakete** sa svog računara, iz Platform Kit repozitorijuma:
 
-        pnpm -r build
-        pnpm -r publish --registry http://<NAS-IP>:4873 --no-git-checks
+        npm_config_git_checks=false pnpm -r publish --registry http://<NAS-IP>:4873
+
+   U PowerShell-u: `$env:npm_config_git_checks='false'; pnpm -r publish --registry http://<NAS-IP>:4873`.
+   Build i testovi se pokreću sami (`prepublishOnly`), a objava na javni npm
+   registar se odbija.
 
 6. **Bekap.** Dodajte volumen u Hyper Backup. Docker imenovani volumen leži u
    `/volume1/@docker/volumes/platform-kit-verdaccio-storage/_data` (u njemu su

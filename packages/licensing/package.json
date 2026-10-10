@@ -22,11 +22,15 @@
     "SPEC.md",
     "vectors"
   ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "tsup",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "vectors": "tsx scripts/generate-vectors.ts"
+    "vectors": "tsx scripts/generate-vectors.ts",
+    "prepublishOnly": "node ../../scripts/guard-registry.mjs && pnpm run build && pnpm run test"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
