@@ -13,3 +13,13 @@ export {
   signLicense,
   verifyPayloadSignature,
 } from './signing.js';
+export { findKey } from './keyset.js';
+export type { KeySet, PublicKeyEntry } from './keyset.js';
+export { evaluateLicense, EMPTY_MEMORY } from './evaluate.js';
+export type {
+  LicenseState,
+  InvalidReason,
+  VerifierMemory,
+  EvaluateInput,
+  LicenseEvaluation,
+} from './evaluate.js';
