@@ -1,7 +1,8 @@
-import { findKey, type KeySet } from './keyset.js';
+import { findKey } from './keyset.js';
 import { verifyPayloadSignature } from './signing.js';
 import { parseUtc } from './timestamp.js';
-import type { ExpiryMode, LicensePayload, SubscriptionStatus } from './types.js';
+import type { KeySet, LicensePayload } from './types.js';
+import { isNonNegativeSafeInteger, isRecord, licensePayloadProblem } from './validate.js';
 
 export type LicenseState = 'VALID' | 'GRACE' | 'EXPIRED' | 'INVALID';
 export type InvalidReason =
@@ -19,11 +20,13 @@ export interface VerifierMemory {
   lastServerTime: string | null;
 }
 
-export const EMPTY_MEMORY: VerifierMemory = {
+// Frozen because it is shared: a caller that mutated it in place would change the
+// starting memory of every later evaluation in the process.
+export const EMPTY_MEMORY: Readonly<VerifierMemory> = Object.freeze({
   highestRevision: 0,
   maxIssuedAt: null,
   lastServerTime: null,
-};
+});
 
 export interface EvaluateInput {
   envelope: unknown;
@@ -32,6 +35,12 @@ export interface EvaluateInput {
   memory: VerifierMemory;
   now: Date;
   clockToleranceMs?: number;
+  /**
+   * Longest allowed grace_until - issued_at, in ms (default 90 days). Retiring a key
+   * does not revoke it, so this is what bounds a licence backdated with a retired or
+   * leaked key. A product whose lease is longer must pass a larger value.
+   */
+  maxLicenseSpanMs?: number;
 }
 
 export type LicenseEvaluation =
@@ -39,59 +48,9 @@ export type LicenseEvaluation =
   | { state: 'VALID' | 'GRACE' | 'EXPIRED'; payload: LicensePayload; memory: VerifierMemory };
 
 const DEFAULT_CLOCK_TOLERANCE_MS = 600_000;
-
-// Strict on purpose: an unknown subscription_status or expiry_mode value fails
-// closed as bad_format. Spec 4.2's "ignore unknown fields" covers unknown fields
-// and module keys, not unknown values of a known field: a verifier cannot know
-// whether a new status means "locked" or "open", so a new value needs a format bump.
-// "satisfies" proves every listed value is a valid member of the exported type; the
-// two assertions below prove the converse (no member is missing), so adding a value
-// to the type without updating the list is a compile error here.
-const STATUSES = [
-  'trial',
-  'active',
-  'past_due',
-  'suspended',
-  'cancelled',
-] as const satisfies readonly SubscriptionStatus[];
-const EXPIRY_MODES = ['hard_lock', 'safe_mode'] as const satisfies readonly ExpiryMode[];
-
-type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-const _statusesComplete: Equal<(typeof STATUSES)[number], SubscriptionStatus> = true;
-const _modesComplete: Equal<(typeof EXPIRY_MODES)[number], ExpiryMode> = true;
-void _statusesComplete;
-void _modesComplete;
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function isPayload(v: unknown): v is LicensePayload {
-  if (!isRecord(v)) return false;
-  const strings = [
-    'license_id',
-    'client_id',
-    'product',
-    'installation_id',
-    'issued_at',
-    'valid_until',
-    'grace_until',
-  ];
-  if (!strings.every((k) => typeof v[k] === 'string')) return false;
-  if (typeof v.revision !== 'number' || !Number.isInteger(v.revision) || v.revision < 0) {
-    // Integral and non-negative because it is stored in memory.highestRevision, which
-    // must satisfy the same rule; accepting 1.5 here would lock the installation out.
-    return false;
-  }
-  if (typeof v.subscription_status !== 'string' || !(STATUSES as readonly string[]).includes(v.subscription_status)) {
-    return false;
-  }
-  if (typeof v.expiry_mode !== 'string' || !(EXPIRY_MODES as readonly string[]).includes(v.expiry_mode)) return false;
-  if (!Array.isArray(v.modules) || !v.modules.every((m) => typeof m === 'string')) return false;
-  if (!isRecord(v.limits)) return false;
-  if (!Object.values(v.limits).every((n) => n === null || typeof n === 'number')) return false;
-  return isRecord(v.claims);
-}
+// 90 days: covers the platform's 30-day term plus 7-day grace (spec 6.3) with room
+// for per-product leases.
+const DEFAULT_MAX_LICENSE_SPAN_MS = 7_776_000_000;
 
 function checkMemoryTimestamp(name: string, value: string | null): number {
   if (value === null) return -Infinity;
@@ -105,13 +64,19 @@ function checkMemoryTimestamp(name: string, value: string | null): number {
 export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
   const { envelope, installationId, keySet, memory, now } = input;
   const tolerance = input.clockToleranceMs ?? DEFAULT_CLOCK_TOLERANCE_MS;
+  const maxSpan = input.maxLicenseSpanMs ?? DEFAULT_MAX_LICENSE_SPAN_MS;
+  // NaN would make the span check reject everything and a negative value nothing
+  // sensible; a caller bug, not a licence state.
+  if (!isNonNegativeSafeInteger(maxSpan)) {
+    throw new TypeError('maxLicenseSpanMs is not a non-negative safe integer');
+  }
   const nowMs = now.getTime();
   if (Number.isNaN(nowMs)) throw new TypeError('now is an invalid Date');
   // NaN or a negative would make `revision < highestRevision` false for every
   // licence and silently disable the rollback guard; same reasoning as the
   // timestamps below: bad memory is the caller's bug, so fail loudly.
-  if (!Number.isInteger(memory.highestRevision) || memory.highestRevision < 0) {
-    throw new TypeError('memory.highestRevision is not a non-negative integer');
+  if (!isNonNegativeSafeInteger(memory.highestRevision)) {
+    throw new TypeError('memory.highestRevision is not a non-negative safe integer');
   }
   const memoryIssuedMs = checkMemoryTimestamp('maxIssuedAt', memory.maxIssuedAt);
   const memoryServerMs = checkMemoryTimestamp('lastServerTime', memory.lastServerTime);
@@ -123,8 +88,8 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
   if (typeof envelope.key_id !== 'string' || typeof envelope.signature !== 'string') {
     return invalid('bad_format');
   }
-  const payload = envelope.payload;
-  if (!isPayload(payload)) return invalid('bad_format');
+  if (licensePayloadProblem(envelope.payload) !== null) return invalid('bad_format');
+  const payload = envelope.payload as LicensePayload;
 
   // 2. Key active at the moment of issue.
   const issuedMs = parseUtc(payload.issued_at);
@@ -143,10 +108,12 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
   // 5. Revision rollback.
   if (payload.revision < memory.highestRevision) return invalid('stale_revision');
 
-  // 6. Dates. Written as a positive check so NaN falls into the error branch.
+  // 6. Dates. Written as positive checks so NaN falls into the error branch. The span
+  // bound is what limits a licence minted with a retired or leaked key (see findKey).
   const validMs = parseUtc(payload.valid_until);
   const graceMs = parseUtc(payload.grace_until);
   if (!(validMs <= graceMs)) return invalid('bad_dates');
+  if (!(graceMs - issuedMs <= maxSpan)) return invalid('bad_dates');
 
   // 7. Clock rollback against everything trustworthy we have seen.
   const reference = Math.max(issuedMs, memoryIssuedMs, memoryServerMs);

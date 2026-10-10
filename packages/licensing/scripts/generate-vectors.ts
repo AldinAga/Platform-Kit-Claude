@@ -5,7 +5,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   EMPTY_MEMORY,
   evaluateLicense,
-  signLicense,
   type InvalidReason,
   type KeySet,
   type LicensePayload,
@@ -13,6 +12,9 @@ import {
   type Signer,
   type VerifierMemory,
 } from '../src/index.js';
+// Internal on purpose: several cases are licences signLicense would refuse to sign,
+// and they still need a valid signature so the verifier rule under test is reached.
+import { signPayload } from '../src/signing.js';
 
 export interface VectorCase {
   name: string;
@@ -47,6 +49,7 @@ function testKey(): { signer: Signer; publicKey: string } {
 const INSTALLATION = 'inst-1';
 
 const BASE: LicensePayload = {
+  type: 'license',
   license_id: 'lic-1',
   revision: 1,
   client_id: 'c-1',
@@ -65,7 +68,7 @@ const BASE: LicensePayload = {
 export function buildVectors(): VectorFile {
   const { signer, publicKey } = testKey();
   const issue = (overrides: Partial<LicensePayload> = {}) =>
-    signLicense({ ...BASE, ...overrides }, signer);
+    signPayload({ ...BASE, ...overrides }, signer);
 
   const cases: VectorCase[] = [];
   const add = (
@@ -188,6 +191,7 @@ export function buildVectors(): VectorFile {
   // The file is a contract: a case whose recorded expectation disagrees with the
   // reference implementation would publish a lie, so refuse to generate it.
   const trusted: KeySet = {
+    issued_at: '2026-01-01T00:00:00Z',
     keys: [
       {
         key_id: KEY_ID,

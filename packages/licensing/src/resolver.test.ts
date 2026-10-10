@@ -9,6 +9,7 @@ function evaluation(
   expiry_mode: ExpiryMode
 ): LicenseEvaluation {
   const payload: LicensePayload = {
+    type: 'license',
     license_id: 'lic-1',
     revision: 1,
     client_id: 'c-1',

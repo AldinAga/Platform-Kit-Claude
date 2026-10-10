@@ -41,14 +41,15 @@ verifier in another language canonicalises exactly the object it received under
 
 | Field                 | Type                       | Meaning                                                              |
 | --------------------- | -------------------------- | -------------------------------------------------------------------- |
+| `type`                | string                     | MUST be exactly `"license"`. Any other value, or none, is `bad_format`. |
 | `license_id`          | string                     | Identity of the licence.                                             |
-| `revision`            | non-negative integer       | Monotonic counter; a verifier rejects a revision lower than the highest it has seen. A fractional or negative value is `bad_format`. |
+| `revision`            | non-negative safe integer  | Monotonic counter; a verifier rejects a revision lower than the highest it has seen. A fractional or negative value, or one above 2^53 - 1, is `bad_format`. |
 | `client_id`           | string                     | Client in the Admin Panel.                                           |
 | `product`             | string                     | Product key.                                                         |
 | `installation_id`     | string                     | Installation the licence was issued to; any other installation rejects it. |
 | `subscription_status` | string enum                | `trial`, `active`, `past_due`, `suspended`, `cancelled`.             |
 | `modules`             | array of strings           | Keys of the included modules (only included ones; excluded = absent). |
-| `limits`              | object of number or `null` | `limit_key -> number`, or `null` for unlimited.                      |
+| `limits`              | object of safe integer or `null` | `limit_key -> non-negative safe integer`, or `null` for unlimited. A negative, fractional or larger value is `bad_format`. |
 | `issued_at`           | timestamp (section 3)      | Issue time; anchors key validity and clock-rollback protection.      |
 | `valid_until`         | timestamp                  | End of the paid term.                                                |
 | `grace_until`         | timestamp                  | End of the grace period after `valid_until`.                         |
@@ -61,6 +62,16 @@ unknown `subscription_status` or an unknown `expiry_mode` is `bad_format`. Unkno
 are still part of the signed bytes). The distinction is deliberate: a verifier
 cannot know whether a status it has never seen means "locked" or "open", so a
 new enum value requires a new `format`.
+
+**The `type` discriminator.** Licences and key sets (section 5.1) travel in the
+same envelope and may be signed by the same key. `type` is inside the signed bytes,
+so a signature made over a key set can never be presented as a licence, or the other
+way round: each verifier rejects the other kind as `bad_format`.
+
+**Safe integers.** "Safe integer" means an integer between 0 and 2^53 - 1
+inclusive. Above that, two different integers can share one IEEE 754 double, so a
+JavaScript verifier and a verifier using 64-bit integers would disagree about the
+value.
 
 ## 3. Timestamps
 
@@ -98,6 +109,11 @@ The signed bytes are the UTF-8 encoding of `JCS(payload)` as defined by
   form; `-0` becomes `0`; `1e21` becomes `1e+21`).
 - Arrays keep their order.
 
+A producer MUST NOT emit an object with two members of the same name, anywhere in
+a payload. JCS cannot represent one, and JSON parsers disagree about which value
+wins (most keep the last, some the first, some reject), so the signer and a
+verifier could be looking at different data under one valid signature.
+
 A signer MUST refuse to canonicalise values JSON cannot represent (`NaN`,
 `Infinity`, `undefined`, functions, big integers, non-plain objects such as dates
 or maps). The reference signer throws; it never signs something other than what
@@ -124,7 +140,13 @@ encoded (43 characters). The same canonical-encoding rule as section 4.3 applies
 
 ## 5. Key sets
 
-A trusted key set is `{ "keys": [ PublicKeyEntry, ... ] }`:
+A trusted key set is `{ "issued_at": <timestamp>, "keys": [ PublicKeyEntry, ... ] }`.
+`issued_at` is the issue time of the signed set the trust came from, or, for the
+root set a product pins at install time, the issue time the publisher gave it. The
+host MUST store it together with the keys: it is what the replay rule in section
+5.1 compares against.
+
+A `PublicKeyEntry`:
 
 | Field          | Type             | Meaning                                         |
 | -------------- | ---------------- | ----------------------------------------------- |
@@ -136,9 +158,18 @@ A trusted key set is `{ "keys": [ PublicKeyEntry, ... ] }`:
 **Key lookup** (`findKey`): find the entry whose `key_id` equals the envelope's and
 for which `active_from <= at <= active_until` (both bounds inclusive; `null` means
 no upper bound), where `at` is the licence's `issued_at`. A key is bound to the
-moment of issue, not to the moment of verification: a retired key cannot validate
-licences issued after its retirement, and a key that was not active yet cannot
-validate older ones. No match is `unknown_key`.
+moment of issue, not to the moment of verification: a key whose `active_until` has
+passed does not validate licences stamped after that instant, and a key that was
+not active yet cannot validate older ones. No match is `unknown_key`.
+
+**Retirement is not revocation.** `issued_at` is written by whoever holds the key,
+so a retired key still validates any licence stamped inside its window, including
+one signed today and backdated. Giving a key an `active_until` only stops honest
+use. A key that is or may be compromised MUST be removed from the set (section
+5.1); only removal revokes. What a backdated licence can do is bounded by the
+licence span limit (section 6, rule 6): `grace_until` can be at most
+`maxLicenseSpanMs` after `issued_at`, so a licence stamped inside an old window has
+already run out.
 
 ### 5.1 Rotation
 
@@ -148,16 +179,22 @@ A new key set arrives as a signed envelope with the same shape as a licence:
 {
   "format": 1,
   "key_id": "...",
-  "payload": { "issued_at": "<timestamp>", "keys": [ PublicKeyEntry, ... ] },
+  "payload": { "type": "keyset", "issued_at": "<timestamp>", "keys": [ PublicKeyEntry, ... ] },
   "signature": "..."
 }
 ```
+
+**Caller error, not a rejection.** The currently trusted set's `issued_at` must be
+a parsable timestamp; otherwise the reference implementation throws (`TypeError`)
+before the rules below. The host's stored trust is corrupt, and comparing against
+an unparsable value would switch the replay rule off.
 
 A verifier accepts it only through this chain of trust (`acceptKeySet`), in this
 order, first failure wins:
 
 1. `format` is `1`, `key_id` and `signature` are strings, `payload` is an object
-   with a string, parsable `issued_at` and an array `keys` -> otherwise `bad_format`.
+   whose `type` is exactly `"keyset"`, with a string, parsable `issued_at` and an
+   array `keys` -> otherwise `bad_format`.
 2. Every entry is well formed: string `key_id` and `public_key`, a parsable
    `active_from`, and `active_until` either `null` or a parsable timestamp ->
    otherwise `bad_format`.
@@ -172,24 +209,51 @@ order, first failure wins:
    otherwise whoever held it could backdate a set into that window.
 5. The signature over `JCS(payload)` verifies with that key -> otherwise
    `bad_signature`.
+6. `payload.issued_at` is strictly later than the trusted set's `issued_at` ->
+   otherwise `stale_keyset`. Without this, an older set that still verifies (its
+   signer is still trusted) could be replayed to bring back a key a newer set
+   removed. Equal is stale: it is the same set again. This rule comes after the
+   signature, so `stale_keyset` is only ever reported for an authentic set.
 
-On success the accepted set **replaces** the trusted one entirely. A key absent
-from it is revoked. Trust moves only this way. A leaked **current** (open-ended) key remains fully
+On success the accepted set **replaces** the trusted one entirely, and its
+`issued_at` becomes the trusted `issued_at`: the result is
+`{ "issued_at": payload.issued_at, "keys": payload.keys }`. A key absent from it is
+revoked. Trust moves only this way. A leaked **current** (open-ended) key remains fully
 trusted, including for key sets, until a set that drops it has been accepted; this
 specification makes no stronger claim.
+
+### 5.2 Signing
+
+The signer refuses, with a `TypeError`, anything a verifier would reject, so a
+publisher bug fails at issue time instead of reaching installations:
+
+- `signLicense` checks the payload against section 6 rule 1, that `issued_at`,
+  `valid_until` and `grace_until` are parsable, and that `grace_until` is not
+  before `valid_until`. It does not check the span limit, which is a per-product
+  verifier setting.
+- `signKeySet` checks rules 1 to 3 of section 5.1 and additionally that at least
+  one key has `active_until: null`. Only an open-ended key can sign the next set
+  (rule 4), so a set without one would be the last the installation ever accepts.
+- Both refuse a private key that is not an Ed25519 PKCS#8 PEM.
+
+`derivePublicKey(privateKeyPem)` returns the public key entry value (section 4.4)
+for an Ed25519 private key.
 
 ## 6. Evaluating a licence
 
 Inputs: the envelope (untrusted, any JSON), the installation's own
 `installation_id`, the trusted key set, the verifier's persisted memory, the current
-time `now`, and a clock tolerance (default **600000 ms**, 10 minutes).
+time `now`, a clock tolerance (default **600000 ms**, 10 minutes), and a maximum
+licence span `maxLicenseSpanMs` (default **7776000000 ms**, 90 days: the platform
+term of 30 days plus 7 days of grace, with room for longer per-product leases; a
+product whose lease is longer passes a larger value).
 
 Verifier memory is `{ highestRevision, maxIssuedAt, lastServerTime }`, initially
 `{ 0, null, null }`. `maxIssuedAt` and `lastServerTime` are timestamps or `null`.
 
 **Caller errors, not licence states.** `now` must be a valid time; `highestRevision`
-must be a finite non-negative integer; a non-null `maxIssuedAt` or `lastServerTime`
-must be a parsable timestamp. Otherwise the reference implementation throws
+and `maxLicenseSpanMs` must be non-negative safe integers; a non-null `maxIssuedAt`
+or `lastServerTime` must be a parsable timestamp. Otherwise the reference implementation throws
 (`TypeError`). Memory is written only by the library, so a bad value means the
 caller's storage is corrupt, and silently ignoring it would switch the rollback
 guard off. These checks happen before the rules below and do not produce a state.
@@ -198,18 +262,20 @@ guard off. These checks happen before the rules below and do not produce a state
 
 | #   | Condition                                                                                                   | Result                      |
 | --- | ----------------------------------------------------------------------------------------------------------- | --------------------------- |
-| 1   | Envelope is not an object, `format != 1`, `key_id`/`signature` not strings, or the payload is missing a field of section 2, has a wrong type (`revision` must be a non-negative integer), has an unknown `subscription_status` / `expiry_mode`, or `limits` has a value that is neither a number nor `null` | `INVALID` / `bad_format` |
+| 1   | Envelope is not an object, `format != 1`, `key_id`/`signature` not strings, or the payload is missing a field of section 2, has `type` other than `"license"`, has a wrong type (`revision` must be a non-negative safe integer), has an unknown `subscription_status` / `expiry_mode`, or `limits` has a value that is neither a non-negative safe integer nor `null` | `INVALID` / `bad_format` |
 | 2   | `issued_at` is unparsable, or no key matches `key_id` and is active at `issued_at` (section 5)               | `INVALID` / `unknown_key`   |
 | 3   | The signature does not verify (including any malformed or non-canonical signature, or a malformed public key) | `INVALID` / `bad_signature` |
 | 4   | `payload.installation_id != installationId`                                                                  | `INVALID` / `wrong_installation` |
 | 5   | `payload.revision < memory.highestRevision` (equal is allowed)                                               | `INVALID` / `stale_revision` |
-| 6   | `valid_until` or `grace_until` is unparsable, or `grace_until < valid_until`                                 | `INVALID` / `bad_dates`     |
+| 6   | `valid_until` or `grace_until` is unparsable, `grace_until < valid_until`, or `grace_until - issued_at > maxLicenseSpanMs` | `INVALID` / `bad_dates`     |
 | 7   | `now < max(issued_at, memory.maxIssuedAt, memory.lastServerTime) - tolerance` (a `null` is ignored)          | `INVALID` / `clock_rollback` |
 | 8   | State, see below                                                                                             | `VALID`, `GRACE` or `EXPIRED` |
 
 Rule 6 is written so that an unparsable date can only end in `bad_dates`, never in
 `VALID` or `EXPIRED`: if either date is not a number, the check "valid_until is not
-after grace_until" fails and the licence is rejected.
+after grace_until" fails and the licence is rejected. The span check is written the
+same way (`grace_until - issued_at <= maxLicenseSpanMs` must hold), and exactly
+`maxLicenseSpanMs` is allowed.
 
 **Rule 8, the state:**
 
@@ -266,7 +332,7 @@ treated as `EXPIRED` and allowed in safe mode: unknown means fail closed.
 {
   "format": 1,
   "warning": "TEST KEY ONLY. ...",
-  "trusted_keys": { "keys": [ ... ] },
+  "trusted_keys": { "issued_at": "...", "keys": [ ... ] },
   "cases": [
     {
       "name": "valid",

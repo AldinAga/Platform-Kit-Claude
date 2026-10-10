@@ -7,9 +7,11 @@ export type {
   LicenseEnvelope,
   Signer,
 } from './types.js';
+// signPayload is deliberately not exported: it signs any object without the type
+// discriminator or issue-time validation (SPEC 5.1, 6).
 export {
   generateSigningKeyPair,
-  signPayload,
+  derivePublicKey,
   signLicense,
   verifyPayloadSignature,
 } from './signing.js';
@@ -20,6 +22,7 @@ export type {
   KeySetPayload,
   SignedKeySet,
   KeySetAcceptance,
+  KeySetRejection,
 } from './keyset.js';
 export { evaluateLicense, EMPTY_MEMORY } from './evaluate.js';
 export type {

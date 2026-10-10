@@ -6,12 +6,13 @@ import {
   type VerifierMemory,
 } from './evaluate.js';
 import type { KeySet } from './keyset.js';
-import { generateSigningKeyPair, signLicense } from './signing.js';
+import { generateSigningKeyPair, signPayload } from './signing.js';
 import type { LicenseEnvelope, LicensePayload } from './types.js';
 
 const { publicKey, privateKeyPem } = generateSigningKeyPair();
 
 const basePayload: LicensePayload = {
+  type: 'license',
   license_id: 'lic-1',
   revision: 1,
   client_id: 'c-1',
@@ -30,11 +31,21 @@ const basePayload: LicensePayload = {
 const at = (s: string) => new Date(s);
 
 function keyActive(from: string, until: string | null): KeySet {
-  return { keys: [{ key_id: 'sig-1', public_key: publicKey, active_from: from, active_until: until }] };
+  return {
+    issued_at: '2026-01-01T00:00:00Z',
+    keys: [{ key_id: 'sig-1', public_key: publicKey, active_from: from, active_until: until }],
+  };
 }
 
+// Signs without signLicense's validation: these tests feed the verifier licences
+// the signer would refuse, and need a valid signature so the rule under test fires.
 function issue(overrides: Partial<LicensePayload> = {}): LicenseEnvelope {
-  return signLicense({ ...basePayload, ...overrides }, { keyId: 'sig-1', privateKeyPem });
+  return signPayload({ ...basePayload, ...overrides }, { keyId: 'sig-1', privateKeyPem });
+}
+
+function untyped(): unknown {
+  const { type: _type, ...rest } = basePayload;
+  return signPayload(rest, { keyId: 'sig-1', privateKeyPem });
 }
 
 // Changes the payload after signing, so the signature no longer matches.
@@ -88,7 +99,16 @@ describe('evaluateLicense', () => {
     ['bad_format', { envelope: issue({ revision: -1 }) }],
     ['bad_format', { envelope: tamper(issue(), { limits: { rooms: 'many' } as never }) }],
     ['bad_format', { envelope: tamper(issue(), { subscription_status: 'weird' as never }) }],
-    ['unknown_key', { keySet: { keys: [] } }],
+    // I2: correctly signed, so only the discriminator check can reject them.
+    ['bad_format', { envelope: issue({ type: 'keyset' as never }) }],
+    ['bad_format', { envelope: untyped() }],
+    // R12: a revision past 2^53 cannot be compared exactly in every language.
+    ['bad_format', { envelope: issue({ revision: 2 ** 53 }) }],
+    // M3: limits are counts; a negative, fractional or inexact one is a publisher bug.
+    ['bad_format', { envelope: issue({ limits: { rooms: -1 } }) }],
+    ['bad_format', { envelope: issue({ limits: { rooms: 1.5 } }) }],
+    ['bad_format', { envelope: issue({ limits: { rooms: 2 ** 53 } }) }],
+    ['unknown_key', { keySet: { issued_at: '2026-01-01T00:00:00Z', keys: [] } }],
     ['unknown_key', { keySet: keyActive('2026-10-11T00:00:00Z', null) }], // not yet active at issued_at
     ['unknown_key', { keySet: keyActive('2026-01-01T00:00:00Z', '2026-10-09T00:00:00Z') }], // retired before issued_at
     ['unknown_key', { envelope: issue({ issued_at: 'sutra' }) }],
@@ -125,6 +145,48 @@ describe('evaluateLicense', () => {
     ],
   ])('returns INVALID/%s', (reason, overrides) => {
     expect(evaluateLicense(input(overrides))).toEqual({ state: 'INVALID', reason });
+  });
+
+  // R12: retirement does not revoke, so a licence signed by a retired (or leaked)
+  // key must not be able to run for years; the span bounds what such a key can mint.
+  describe('maximum licence span', () => {
+    const NINETY_DAYS_MS = 7_776_000_000;
+    const span = (grace_until: string) =>
+      issue({ valid_until: '2027-01-01T08:00:00Z', grace_until });
+
+    it('accepts grace_until exactly 90 days after issued_at by default', () => {
+      expect(evaluateLicense(input({ envelope: span('2027-01-08T08:00:00Z') })).state).toBe(
+        'VALID'
+      );
+    });
+    it('rejects grace_until one millisecond beyond 90 days as bad_dates', () => {
+      expect(evaluateLicense(input({ envelope: span('2027-01-08T08:00:00.001Z') }))).toEqual({
+        state: 'INVALID',
+        reason: 'bad_dates',
+      });
+    });
+    it('honours a larger maxLicenseSpanMs', () => {
+      const envelope = span('2027-01-08T08:00:00.001Z');
+      expect(
+        evaluateLicense(input({ envelope, maxLicenseSpanMs: NINETY_DAYS_MS + 1 })).state
+      ).toBe('VALID');
+    });
+    it('honours a smaller maxLicenseSpanMs', () => {
+      // The base licence spans 37 days (issued 10-10, grace until 11-16).
+      expect(evaluateLicense(input({ maxLicenseSpanMs: 36 * 86_400_000 }))).toEqual({
+        state: 'INVALID',
+        reason: 'bad_dates',
+      });
+    });
+    it.each([-1, 1.5, NaN, Infinity])('throws TypeError for maxLicenseSpanMs = %s', (n) => {
+      expect(() => evaluateLicense(input({ maxLicenseSpanMs: n }))).toThrow(TypeError);
+    });
+  });
+
+  // M1: a caller mutating the shared default would change every later evaluation
+  // that starts from it.
+  it('freezes EMPTY_MEMORY', () => {
+    expect(Object.isFrozen(EMPTY_MEMORY)).toBe(true);
   });
 
   it('tolerates a clock up to 10 minutes behind issued_at', () => {
@@ -174,7 +236,7 @@ describe('evaluateLicense', () => {
 
   // A NaN highestRevision would make every `revision < highest` comparison false,
   // silently switching the rollback guard off; a negative one weakens it.
-  it.each([NaN, -1, 1.5, Infinity])('throws TypeError for memory.highestRevision = %s', (n) => {
+  it.each([NaN, -1, 1.5, Infinity, 2 ** 53])('throws TypeError for memory.highestRevision = %s', (n) => {
     expect(() =>
       evaluateLicense(input({ memory: { ...EMPTY_MEMORY, highestRevision: n } }))
     ).toThrow(TypeError);

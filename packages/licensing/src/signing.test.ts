@@ -1,9 +1,16 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { fromBase64Url } from './base64url.js';
-import { generateSigningKeyPair, signLicense, verifyPayloadSignature } from './signing.js';
+import {
+  derivePublicKey,
+  generateSigningKeyPair,
+  signLicense,
+  verifyPayloadSignature,
+} from './signing.js';
 import type { LicensePayload } from './types.js';
 
 const payload: LicensePayload = {
+  type: 'license',
   license_id: 'lic-1',
   revision: 1,
   client_id: 'c-1',
@@ -18,6 +25,11 @@ const payload: LicensePayload = {
   expiry_mode: 'safe_mode',
   claims: { property_name: 'Vila Lipa — Tara' },
 };
+
+const rsaPem = () =>
+  generateKeyPairSync('rsa', { modulusLength: 2048 })
+    .privateKey.export({ type: 'pkcs8', format: 'pem' })
+    .toString();
 
 describe('signing', () => {
   it('signs and verifies a license', () => {
@@ -61,5 +73,56 @@ describe('signing', () => {
     const last = alphabet.indexOf(publicKey[publicKey.length - 1]!);
     const twin = publicKey.slice(0, -1) + alphabet[last + 1];
     expect(verifyPayloadSignature(env.payload, env.signature, twin)).toBe(false);
+  });
+});
+
+// I3: a licence the verifiers would reject must fail in the Admin Panel at issue
+// time, not reach the installation and lock it.
+describe('signLicense validation', () => {
+  const { privateKeyPem } = generateSigningKeyPair();
+  const signer = { keyId: 'sig-1', privateKeyPem };
+
+  it.each<[string, Record<string, unknown>]>([
+    ['missing type', { type: undefined }],
+    ['wrong type', { type: 'keyset' }],
+    ['fractional revision', { revision: 1.5 }],
+    ['negative revision', { revision: -1 }],
+    ['unsafe-integer revision', { revision: 2 ** 53 }],
+    ['unknown subscription_status', { subscription_status: 'weird' }],
+    ['negative limit', { limits: { rooms: -1 } }],
+    ['fractional limit', { limits: { rooms: 1.5 } }],
+    ['zone-less issued_at', { issued_at: '2026-10-10T08:00:00' }],
+    ['unparsable valid_until', { valid_until: 'sutra' }],
+    ['impossible grace_until', { grace_until: '2026-02-30T00:00:00Z' }],
+    ['grace_until before valid_until', { grace_until: '2026-11-01T00:00:00Z' }],
+  ])('throws TypeError for %s', (_name, change) => {
+    const bad = { ...payload, ...change };
+    if (change.type === undefined && 'type' in change) delete (bad as Record<string, unknown>).type;
+    expect(() => signLicense(bad as LicensePayload, signer)).toThrow(TypeError);
+  });
+  it('throws TypeError for a non-Ed25519 private key', () => {
+    expect(() => signLicense(payload, { keyId: 'sig-1', privateKeyPem: rsaPem() })).toThrow(
+      TypeError
+    );
+  });
+  it('throws TypeError for a private key that is not PEM at all', () => {
+    expect(() => signLicense(payload, { keyId: 'sig-1', privateKeyPem: 'not a key' })).toThrow(
+      TypeError
+    );
+  });
+});
+
+describe('derivePublicKey', () => {
+  it('returns the raw base64url public key of an Ed25519 private key', () => {
+    const { publicKey, privateKeyPem } = generateSigningKeyPair();
+    expect(derivePublicKey(privateKeyPem)).toBe(publicKey);
+  });
+  it('throws TypeError for a non-Ed25519 key', () => {
+    expect(() => derivePublicKey(rsaPem())).toThrow(TypeError);
+  });
+  it('throws TypeError for garbage', () => {
+    expect(() => derivePublicKey('-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n')).toThrow(
+      TypeError
+    );
   });
 });

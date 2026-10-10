@@ -1,22 +1,20 @@
 import { signPayload, verifyPayloadSignature } from './signing.js';
 import { parseUtc } from './timestamp.js';
-import type { Signer } from './types.js';
+import type { KeySet, KeySetPayload, PublicKeyEntry, SignedKeySet, Signer } from './types.js';
+import { isRecord, keySetPayloadProblem } from './validate.js';
 
-export interface PublicKeyEntry {
-  key_id: string;
-  public_key: string;
-  active_from: string;
-  active_until: string | null;
-}
-
-export interface KeySet {
-  keys: PublicKeyEntry[];
-}
+export type { KeySet, KeySetPayload, PublicKeyEntry, SignedKeySet } from './types.js';
 
 /**
  * Finds the key that was active at `at`, bounds inclusive. Keys are bound to a
- * moment (the licence's issued_at) so a retired key cannot validate licences
- * issued after its retirement, and a not-yet-active key cannot validate older ones.
+ * moment (the licence's issued_at), so a key whose active_until has passed stops
+ * validating licences issued after that instant and a not-yet-active key cannot
+ * validate older ones.
+ *
+ * Retirement is NOT revocation: a retired key still validates everything stamped
+ * inside its window, and issued_at is chosen by whoever holds the key. A compromised
+ * key must be dropped from the set, never just given an active_until. The licence
+ * span limit in evaluateLicense bounds how long a backdated licence can run.
  */
 export function findKey(keySet: KeySet, keyId: string, at: Date): PublicKeyEntry | null {
   const t = at.getTime();
@@ -34,80 +32,71 @@ export function findKey(keySet: KeySet, keyId: string, at: Date): PublicKeyEntry
   return null;
 }
 
-export interface KeySetPayload {
-  issued_at: string;
-  keys: PublicKeyEntry[];
-}
-
-export interface SignedKeySet {
-  format: 1;
-  key_id: string;
-  payload: KeySetPayload;
-  signature: string;
-}
-
+/**
+ * Signs a key set after checking it against acceptKeySet's structural rules, plus
+ * one the verifier cannot check: at least one key must be open-ended, because only
+ * an open-ended key can sign the next set (SPEC 5.1 rule 4). A set without one would
+ * be the last set the fleet ever accepts. Throws TypeError.
+ */
 export function signKeySet(payload: KeySetPayload, signer: Signer): SignedKeySet {
+  const problem = keySetPayloadProblem(payload);
+  if (problem) throw new TypeError(`signKeySet: ${problem}`);
+  if (!payload.keys.some((k) => k.active_until === null)) {
+    throw new TypeError('signKeySet: no key is open-ended, so no later set could be accepted');
+  }
   return signPayload(payload, signer);
 }
 
+export type KeySetRejection = 'bad_format' | 'unknown_key' | 'bad_signature' | 'stale_keyset';
+
 export type KeySetAcceptance =
   | { ok: true; keySet: KeySet }
-  | { ok: false; reason: 'bad_format' | 'unknown_key' | 'bad_signature' };
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-// Dates inside entries are checked too: a malformed active_from/active_until would be
-// stored as trusted and then silently make findKey match nothing (or everything).
-function isKeyEntry(v: unknown): v is PublicKeyEntry {
-  if (!isRecord(v)) return false;
-  if (typeof v.key_id !== 'string' || typeof v.public_key !== 'string') return false;
-  if (typeof v.active_from !== 'string' || Number.isNaN(parseUtc(v.active_from))) return false;
-  if (v.active_until === null) return true;
-  return typeof v.active_until === 'string' && !Number.isNaN(parseUtc(v.active_until));
-}
+  | { ok: false; reason: KeySetRejection };
 
 /**
  * Accepts a new key set only if its signing key is in the currently trusted set,
- * active at the set's issued_at, AND open-ended there (active_until === null). A key
- * that carries an end date is retiring; if it could still sign sets, whoever holds it
- * could backdate a set into its window. A leaked current (open-ended) key stays fully
- * trusted until a set that drops it is accepted; nothing here protects against that.
- * The accepted set replaces the trusted one entirely: a key missing from it is revoked.
+ * active at the set's issued_at, AND open-ended there (active_until === null), the
+ * signature verifies, and the set is strictly newer than the trusted one. A key
+ * that carries an end date is retiring; if it could still sign sets, whoever holds
+ * it could backdate a set into its window. A leaked current (open-ended) key stays
+ * fully trusted until a set that drops it is accepted; nothing here protects
+ * against that. The accepted set replaces the trusted one entirely: a key missing
+ * from it is revoked, and its issued_at becomes the bar the next set must clear.
+ *
+ * Throws TypeError when `trusted.issued_at` is not a UTC timestamp: the host's
+ * stored trust is corrupt, and comparing against NaN would switch the replay
+ * guard off.
  */
 export function acceptKeySet(signed: unknown, trusted: KeySet): KeySetAcceptance {
-  const bad = (reason: 'bad_format' | 'unknown_key' | 'bad_signature'): KeySetAcceptance => ({
-    ok: false,
-    reason,
-  });
+  const trustedMs = typeof trusted.issued_at === 'string' ? parseUtc(trusted.issued_at) : NaN;
+  if (Number.isNaN(trustedMs)) {
+    throw new TypeError('trusted.issued_at is not a UTC ISO 8601 timestamp');
+  }
+  const bad = (reason: KeySetRejection): KeySetAcceptance => ({ ok: false, reason });
+
+  // Rules 1-3: shape.
   if (!isRecord(signed) || signed.format !== 1) return bad('bad_format');
   if (typeof signed.key_id !== 'string' || typeof signed.signature !== 'string') {
     return bad('bad_format');
   }
   const payload = signed.payload;
-  if (!isRecord(payload) || typeof payload.issued_at !== 'string') return bad('bad_format');
-  const issuedMs = parseUtc(payload.issued_at);
-  if (Number.isNaN(issuedMs)) return bad('bad_format');
-  if (!Array.isArray(payload.keys) || !payload.keys.every(isKeyEntry)) return bad('bad_format');
-  // An empty set would revoke every key and leave the installation unable to ever
-  // accept another set; a reversed window can never match; a duplicate key_id makes
-  // findKey's answer depend on entry order. All three are publisher mistakes that
-  // must not be installed as trust.
-  if (payload.keys.length === 0) return bad('bad_format');
-  const seen = new Set<string>();
-  for (const entry of payload.keys) {
-    if (seen.has(entry.key_id)) return bad('bad_format');
-    seen.add(entry.key_id);
-    if (entry.active_until !== null && parseUtc(entry.active_from) > parseUtc(entry.active_until)) {
-      return bad('bad_format');
-    }
-  }
+  if (keySetPayloadProblem(payload) !== null) return bad('bad_format');
+  const valid = payload as KeySetPayload;
+  const issuedMs = parseUtc(valid.issued_at);
 
+  // Rule 4: an open-ended trusted key, active at the set's issued_at.
   const key = findKey(trusted, signed.key_id, new Date(issuedMs));
   if (key === null || key.active_until !== null) return bad('unknown_key');
+
+  // Rule 5: signature.
   if (!verifyPayloadSignature(payload, signed.signature, key.public_key)) {
     return bad('bad_signature');
   }
-  return { ok: true, keySet: { keys: payload.keys } };
+
+  // Rule 6: strictly newer. Checked after the signature so this reason is only ever
+  // reported for an authentic set, i.e. a genuine replay. Equal is stale: it is the
+  // same set again, or a second set issued in the same instant.
+  if (!(issuedMs > trustedMs)) return bad('stale_keyset');
+
+  return { ok: true, keySet: { issued_at: valid.issued_at, keys: valid.keys } };
 }
