@@ -235,6 +235,10 @@ publisher bug fails at issue time instead of reaching installations:
 - `signKeySet` checks rules 1 to 3 of section 5.1 and additionally that at least
   one key has `active_until: null`. Only an open-ended key can sign the next set
   (rule 4), so a set without one would be the last the installation ever accepts.
+  It also requires every entry's `public_key` to decode canonically to exactly 32
+  bytes. This check is signer-side only: `acceptKeySet` does not enforce it, so a
+  signer in another language must, or a malformed open-ended key would be accepted
+  by installations and then break every later set and licence under that `key_id`.
 - Both refuse a private key that is not an Ed25519 PKCS#8 PEM.
 
 `derivePublicKey(privateKeyPem)` returns the public key entry value (section 4.4)
@@ -356,7 +360,7 @@ modules, non-ASCII claims (`diacritics_in_claims`), a key not yet active at
 `issued_at`, a tampered payload, a foreign installation, a stale revision, an
 impossible calendar date, and clock rollback from both a late local clock and a
 future `issued_at`. Every `INVALID` reason appears at least once.
-`claims_utf16_sort_order` has claim names `"\uffff"` and `"😀"`: sorted by UTF-16
+`claims_utf16_sort_order` has claim names `"\uFFFF"` and `"😀"`: sorted by UTF-16
 code units (section 4.1) the emoji comes first, because its first code unit is the
 surrogate `0xD83D`; an implementation that sorts by code point canonicalises
 different bytes and gets `bad_signature` for a valid licence.

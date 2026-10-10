@@ -296,6 +296,37 @@ describe('signKeySet validation', () => {
   ])('throws TypeError for %s', (_name, payload) => {
     expect(() => signKeySet(payload as never, signer)).toThrow(TypeError);
   });
+  // Verifiers do not check public_key bytes, so a malformed open-ended key would be
+  // accepted fleet-wide and then break every later signature under its key_id.
+  describe('public_key must be exactly 32 canonical bytes', () => {
+    const b64 = (n: number) => Buffer.alloc(n, 7).toString('base64url');
+    // Same 32 bytes, but the last character carries non-zero trailing bits.
+    const nonCanonical = () => {
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+      const k = b64(32);
+      return k.slice(0, -1) + alphabet[alphabet.indexOf(k.slice(-1)) | 1];
+    };
+    it.each<[string, () => string]>([
+      ['a padded key', () => pair.publicKey + '='],
+      ['a 31-byte key', () => b64(31)],
+      ['a 33-byte key', () => b64(33)],
+      ['a non-canonical trailing-bit variant', nonCanonical],
+      ['a placeholder that is not base64url', () => 'pk-1!'],
+    ])('throws TypeError naming the key_id for %s', (_name, make) => {
+      const bad = { ...base, keys: [{ ...open, public_key: make() }] };
+      expect(() => signKeySet(bad, signer)).toThrow(TypeError);
+      expect(() => signKeySet(bad, signer)).toThrow(/k1/);
+    });
+    it('checks every entry, not only the open-ended one', () => {
+      const retired = { ...open, key_id: 'old', public_key: b64(31), active_until: '2026-06-01T00:00:00Z' };
+      expect(() => signKeySet({ ...base, keys: [open, retired] }, signer)).toThrow(/old/);
+    });
+    it('the trailing-bit fixture really is a different encoding of 32 bytes', () => {
+      const v = nonCanonical();
+      expect(v).not.toBe(b64(32));
+      expect(Buffer.from(v, 'base64url').length).toBe(32);
+    });
+  });
   it('throws TypeError for a non-Ed25519 private key', () => {
     const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 })
       .privateKey.export({ type: 'pkcs8', format: 'pem' })

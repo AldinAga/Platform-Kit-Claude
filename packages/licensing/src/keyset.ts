@@ -1,3 +1,4 @@
+import { fromBase64Url } from './base64url.js';
 import { signPayload, verifyPayloadSignature } from './signing.js';
 import { parseUtc } from './timestamp.js';
 import type { KeySet, KeySetPayload, PublicKeyEntry, SignedKeySet, Signer } from './types.js';
@@ -34,15 +35,32 @@ export function findKey(keySet: KeySet, keyId: string, at: Date): PublicKeyEntry
 
 /**
  * Signs a key set after checking it against acceptKeySet's structural rules, plus
- * one the verifier cannot check: at least one key must be open-ended, because only
- * an open-ended key can sign the next set (SPEC 5.1 rule 4). A set without one would
- * be the last set the fleet ever accepts. Throws TypeError.
+ * two the verifier cannot check: at least one key must be open-ended, because only
+ * an open-ended key can sign the next set (SPEC 5.1 rule 4), and every public_key must
+ * decode canonically to 32 bytes. Throws TypeError.
  */
 export function signKeySet(payload: KeySetPayload, signer: Signer): SignedKeySet {
   const problem = keySetPayloadProblem(payload);
   if (problem) throw new TypeError(`signKeySet: ${problem}`);
   if (!payload.keys.some((k) => k.active_until === null)) {
     throw new TypeError('signKeySet: no key is open-ended, so no later set could be accepted');
+  }
+  // Signer-side only: acceptKeySet never decodes public_key, so a malformed open-ended
+  // key would be accepted fleet-wide (the previous signer vouches for it) and every
+  // later set and licence under that key_id would then fail verification, bricking
+  // rotation. Catching it here is the only place it can be caught.
+  for (const k of payload.keys) {
+    let bytes: Uint8Array | null = null;
+    try {
+      bytes = fromBase64Url(k.public_key);
+    } catch {
+      // falls through to the shared error below
+    }
+    if (bytes === null || bytes.length !== 32) {
+      throw new TypeError(
+        `signKeySet: public_key of "${k.key_id}" is not a canonical base64url encoding of 32 bytes`
+      );
+    }
   }
   return signPayload(payload, signer);
 }
