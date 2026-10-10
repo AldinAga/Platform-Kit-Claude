@@ -1,5 +1,6 @@
 import { findKey, type KeySet } from './keyset.js';
 import { verifyPayloadSignature } from './signing.js';
+import { parseUtc } from './timestamp.js';
 import type { LicensePayload } from './types.js';
 
 export type LicenseState = 'VALID' | 'GRACE' | 'EXPIRED' | 'INVALID';
@@ -39,10 +40,6 @@ export type LicenseEvaluation =
 
 const DEFAULT_CLOCK_TOLERANCE_MS = 600_000;
 
-// Zone-less timestamps are parsed as local time by Date.parse, which would make
-// the verdict depend on the machine's time zone; only explicit UTC is accepted.
-const UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
-
 const STATUSES = ['trial', 'active', 'past_due', 'suspended', 'cancelled'];
 const EXPIRY_MODES = ['hard_lock', 'safe_mode'];
 
@@ -71,11 +68,6 @@ function isPayload(v: unknown): v is LicensePayload {
   if (!isRecord(v.limits)) return false;
   if (!Object.values(v.limits).every((n) => n === null || typeof n === 'number')) return false;
   return isRecord(v.claims);
-}
-
-/** Parses a strict UTC timestamp; NaN when the shape or the calendar date is wrong. */
-function parseUtc(s: string): number {
-  return UTC_TIMESTAMP.test(s) ? Date.parse(s) : NaN;
 }
 
 function checkMemoryTimestamp(name: string, value: string | null): number {

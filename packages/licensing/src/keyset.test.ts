@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { findKey, type KeySet } from './keyset.js';
+import { acceptKeySet, findKey, signKeySet, type KeySet, type PublicKeyEntry } from './keyset.js';
+import { generateSigningKeyPair } from './signing.js';
 
 const entry = {
   key_id: 'sig-1',
@@ -27,5 +28,111 @@ describe('findKey', () => {
   });
   it('returns null for an invalid instant instead of matching', () => {
     expect(findKey(keySet, 'open', new Date('garbage'))).toBeNull();
+  });
+});
+
+describe('acceptKeySet', () => {
+  const pair1 = generateSigningKeyPair();
+  const pair2 = generateSigningKeyPair();
+  const pairAttacker = generateSigningKeyPair();
+  const k1Signer = { keyId: 'k1', privateKeyPem: pair1.privateKeyPem };
+  const k2Signer = { keyId: 'k2', privateKeyPem: pair2.privateKeyPem };
+  const mk = (key_id: string, public_key: string, until: string | null = null): PublicKeyEntry => ({
+    key_id,
+    public_key,
+    active_from: '2026-01-01T00:00:00Z',
+    active_until: until,
+  });
+  const k1Entry = mk('k1', pair1.publicKey);
+  const k2Entry = mk('k2', pair2.publicKey);
+  const attackerEntry = mk('evil', pairAttacker.publicKey);
+  const trusted = (keys: PublicKeyEntry[]): KeySet => ({ keys });
+  const payloadWith = (keys: PublicKeyEntry[], issued_at = '2026-10-10T00:00:00Z') => ({
+    issued_at,
+    keys,
+  });
+  const badFormat = { ok: false, reason: 'bad_format' };
+
+  it('accepts a key set signed by a trusted key and returns the new keys', () => {
+    const r = acceptKeySet(
+      signKeySet({ issued_at: '2026-10-10T00:00:00Z', keys: [k1Entry, k2Entry] }, k1Signer),
+      trusted([k1Entry])
+    );
+    expect(r).toEqual({ ok: true, keySet: { keys: [k1Entry, k2Entry] } });
+  });
+  it('replaces the trusted set: a key absent from the new set is dropped', () => {
+    const r = acceptKeySet(signKeySet(payloadWith([k2Entry]), k1Signer), trusted([k1Entry]));
+    expect(r).toEqual({ ok: true, keySet: { keys: [k2Entry] } });
+  });
+  it('rejects a key set signed by an untrusted key', () => {
+    expect(acceptKeySet(signKeySet(payloadWith([k2Entry]), k2Signer), trusted([k1Entry]))).toEqual({
+      ok: false,
+      reason: 'unknown_key',
+    });
+  });
+  it('rejects a key set whose keys were changed after signing', () => {
+    const s = signKeySet(payloadWith([k1Entry]), k1Signer);
+    const forged = { ...s, payload: { ...s.payload, keys: [k1Entry, attackerEntry] } };
+    expect(acceptKeySet(forged, trusted([k1Entry]))).toEqual({
+      ok: false,
+      reason: 'bad_signature',
+    });
+  });
+  it('rejects a key set signed by a trusted key that was retired before issued_at', () => {
+    const retired = mk('k1', pair1.publicKey, '2026-05-01T00:00:00Z');
+    expect(acceptKeySet(signKeySet(payloadWith([k2Entry]), k1Signer), trusted([retired]))).toEqual({
+      ok: false,
+      reason: 'unknown_key',
+    });
+  });
+  it('rejects a key set issued before the trusted key became active', () => {
+    const s = signKeySet(payloadWith([k2Entry], '2025-12-31T23:59:59Z'), k1Signer);
+    expect(acceptKeySet(s, trusted([k1Entry]))).toEqual({ ok: false, reason: 'unknown_key' });
+  });
+
+  describe('malformed input', () => {
+    const good = () => signKeySet(payloadWith([k1Entry]), k1Signer);
+    const t = trusted([k1Entry]);
+    it.each([null, undefined, 'x', 42, [], {}])('rejects non-envelope %j', (v) => {
+      expect(acceptKeySet(v, t)).toEqual(badFormat);
+    });
+    it('rejects an envelope missing its payload', () => {
+      expect(acceptKeySet({ format: 1 }, t)).toEqual(badFormat);
+    });
+    it('rejects a wrong format version', () => {
+      expect(acceptKeySet({ ...good(), format: 2 }, t)).toEqual(badFormat);
+    });
+    it('rejects a non-string key_id', () => {
+      expect(acceptKeySet({ ...good(), key_id: 7 }, t)).toEqual(badFormat);
+    });
+    it('rejects a non-string signature', () => {
+      expect(acceptKeySet({ ...good(), signature: null }, t)).toEqual(badFormat);
+    });
+    it('rejects an issued_at without the Z suffix', () => {
+      const s = signKeySet(payloadWith([k1Entry], '2026-10-10T00:00:00+00:00'), k1Signer);
+      expect(acceptKeySet(s, t)).toEqual(badFormat);
+    });
+    it('rejects a non-string issued_at', () => {
+      const s = good();
+      expect(acceptKeySet({ ...s, payload: { ...s.payload, issued_at: 5 } }, t)).toEqual(badFormat);
+    });
+    it('rejects keys that is not an array', () => {
+      const s = good();
+      expect(acceptKeySet({ ...s, payload: { ...s.payload, keys: {} } }, t)).toEqual(badFormat);
+    });
+    it('rejects a key entry missing a field', () => {
+      const s = good();
+      const broken = { key_id: 'k1', public_key: pair1.publicKey, active_until: null };
+      expect(acceptKeySet({ ...s, payload: { ...s.payload, keys: [broken] } }, t)).toEqual(
+        badFormat
+      );
+    });
+    it('rejects a key entry whose active_until is neither string nor null', () => {
+      const s = good();
+      const broken = { ...k1Entry, active_until: 5 };
+      expect(acceptKeySet({ ...s, payload: { ...s.payload, keys: [broken] } }, t)).toEqual(
+        badFormat
+      );
+    });
   });
 });
