@@ -1,8 +1,9 @@
 /**
- * @pos/money
+ * @platform/money
  *
- * Money handling for the Ugostiteljski POS system.
- * All arithmetic works on integer minor units to avoid floating-point errors.
+ * Money handling shared by the platform's products (ported from the POS's
+ * @pos/money). All arithmetic works on integer minor units to avoid
+ * floating-point errors.
  */
 
 // Re-export Money type and base type

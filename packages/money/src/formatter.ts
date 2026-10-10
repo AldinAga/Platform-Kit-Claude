@@ -28,9 +28,9 @@ export interface FormatOptions {
  * Formats a Money value for display
  *
  * @example
- * format(money(1999, 'EUR'));       // "19,99 €"
- * format(money(-500, 'USD'));       // "-$5.00"
- * format(money(150000, 'RSD'), { code: true }); // "1.500,00 din. RSD"
+ * format(fromMinor(1999, 'EUR'));                   // "€ 19,99"
+ * format(fromMinor(-500, 'USD'));                   // "$ -5.00"
+ * format(fromMinor(150000, 'RSD'), { code: true }); // "1.500,00 din. RSD"
  */
 export function format(value: Money, options?: FormatOptions): string {
   const currency = CURRENCY_REGISTRY[value.currency_code];

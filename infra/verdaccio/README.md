@@ -109,10 +109,22 @@ Komande ostaju na engleskom. `<NAS-IP>` je LAN adresa vašeg NAS-a.
    Build i testovi se pokreću sami (`prepublishOnly`), a objava na javni npm
    registar se odbija.
 
-6. **Bekap.** Dodajte volumen u Hyper Backup. Docker imenovani volumen leži u
-   `/volume1/@docker/volumes/platform-kit-verdaccio-storage/_data` (u njemu su
-   paketi i `htpasswd`). Alternativa je komanda iz odeljka Backup iznad. Bekap
-   sadrži hash lozinke, pa ga čuvajte van deljenih foldera.
+6. **Bekap.** Osnovni način je arhiva volumena (paketi i `htpasswd`). Preko SSH-a
+   na NAS-u, iz foldera projekta:
+
+        cd /volume1/docker/verdaccio
+        sudo docker run --rm -v platform-kit-verdaccio-storage:/s -v "$PWD":/b busybox:1.36.1 tar czf /b/verdaccio-storage.tgz -C /s .
+
+   Dobijenu `verdaccio-storage.tgz` ubacite u svoj redovni bekap (npr. Hyper
+   Backup zadatak za folder `/volume1/docker/verdaccio`). Komandu možete zakazati
+   u Control Panel → Task Scheduler kao korisnik `root`.
+
+   Opciono, direktno u Hyper Backup: volumen leži u
+   `/volume1/@docker/volumes/platform-kit-verdaccio-storage/_data`, ali sistemski
+   `@docker` folder često nije vidljiv u Hyper Backup-u (ni u File Station-u), pa
+   ovaj put možda nećete moći da izaberete. Zato je arhiva iznad osnovni način.
+
+   Bekap sadrži hash lozinke, pa ga čuvajte van deljenih foldera.
 
 ### Najčešći problemi
 

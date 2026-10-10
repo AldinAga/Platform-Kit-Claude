@@ -23,6 +23,11 @@ describe('format', () => {
     expect(format(fromMinor(1999, 'EUR'), { code: true })).toBe('€ 19,99 EUR');
   });
 
+  // Pins the third @example in format's JSDoc, which no other test covers.
+  it('appends the ISO code after a trailing symbol (RSD)', () => {
+    expect(format(fromMinor(150000, 'RSD'), { code: true })).toBe('1.500,00 din. RSD');
+  });
+
   it('can disable thousands separators', () => {
     expect(format(fromMinor(123456, 'EUR'), { thousandsSeparator: false })).toBe('€ 1234,56');
   });

@@ -8,6 +8,10 @@ packages:
   `packages/licensing/vectors/`.
 - `@platform/money`: integer minor-unit money arithmetic and formatting.
 
+`@platform/licensing` is **Node-only** (Node 20 or later): it uses `node:crypto`
+and `Buffer`, so it cannot run in a browser or a bundler's browser build.
+`@platform/money` uses no Node APIs but is only tested on Node.
+
 ```bash
 pnpm install
 pnpm test

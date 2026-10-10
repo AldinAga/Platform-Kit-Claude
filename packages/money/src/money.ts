@@ -8,7 +8,7 @@
 import { CurrencyCode, Money } from './types.js';
 import { getMinorUnitMultiplier } from './currency.js';
 
-// Re-export Money type from contracts
+// Re-exported so callers of this module get the type with the functions.
 export type { Money } from './types.js';
 
 /**
