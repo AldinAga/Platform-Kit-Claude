@@ -5,6 +5,11 @@ describe('canonicalize', () => {
   it('sorts keys by UTF-16 code units, recursively', () => {
     expect(canonicalize({ b: 1, a: { d: true, c: null } })).toBe('{"a":{"c":null,"d":true},"b":1}');
   });
+  // The trap for ports: sorting by code point puts U+FFFF before U+1F600, but its
+  // UTF-16 form starts with the surrogate 0xD83D, which is below 0xFFFF.
+  it('sorts an astral-plane key before U+FFFF, as UTF-16 code units require', () => {
+    expect(canonicalize({ '￿': 1, '😀': 2 })).toBe('{"😀":2,"￿":1}');
+  });
   it('keeps array order and serializes numbers like ES2015 JSON', () => {
     expect(canonicalize([3, 1.5, -0, 1e21])).toBe('[3,1.5,0,1e+21]');
   });

@@ -50,6 +50,7 @@ describe('licence test vectors', () => {
       'suspended_is_expired',
       'unknown_fields_and_modules',
       'diacritics_in_claims',
+      'claims_utf16_sort_order',
       'bad_format_version',
       'fractional_revision',
       'unknown_key',

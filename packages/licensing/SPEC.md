@@ -7,7 +7,8 @@ implementation could be read differently, the implementation and the vectors win
 report the discrepancy so the text can be fixed.
 
 **An implementation conforms when it produces the expected result for every case in
-`vectors/license-v1.json`.** Passing the vectors is necessary; the sections below
+both `vectors/license-v1.json` (licence evaluation) and `vectors/keyset-v1.json`
+(key-set acceptance).** Passing the vectors is necessary; the sections below
 explain the behaviour the vectors cannot spell out in full.
 
 Words in capitals (MUST, MUST NOT) are requirements.
@@ -355,15 +356,51 @@ modules, non-ASCII claims (`diacritics_in_claims`), a key not yet active at
 `issued_at`, a tampered payload, a foreign installation, a stale revision, an
 impossible calendar date, and clock rollback from both a late local clock and a
 future `issued_at`. Every `INVALID` reason appears at least once.
+`claims_utf16_sort_order` has claim names `"￿"` and `"😀"`: sorted by UTF-16
+code units (section 4.1) the emoji comes first, because its first code unit is the
+surrogate `0xD83D`; an implementation that sorts by code point canonicalises
+different bytes and gets `bad_signature` for a valid licence.
 
-### The vector key
+`vectors/keyset-v1.json`:
 
-The signing key for the vectors is deterministic and **for tests only**. Its
-`key_id` is `test-vector-key`. The private key is PKCS#8 DER made of the hex prefix
-`302e020100300506032b657004220420` followed by the 32-byte seed
-`000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f`. Because
-Ed25519 is deterministic, regenerating the file gives identical bytes. A product
-MUST NEVER add this key to a production trusted set; anyone can sign with it.
+```json
+{
+  "format": 1,
+  "warning": "TEST KEYS ONLY. ...",
+  "cases": [
+    {
+      "name": "accept",
+      "trusted": { "issued_at": "...", "keys": [ ... ] },
+      "signed": { "format": 1, "key_id": "...", "payload": { ... }, "signature": "..." },
+      "expect": { "ok": true, "key_set": { "issued_at": "...", "keys": [ ... ] } }
+    }
+  ]
+}
+```
 
-Regenerate with `pnpm --filter @platform/licensing vectors`; the package test
-fails if the committed file differs from a fresh generation.
+For each case, run `acceptKeySet(signed, trusted)` (section 5.1). When
+`expect.ok` is `true` the result MUST be acceptance with exactly `expect.key_set`;
+otherwise it MUST be rejection with exactly `expect.reason`. Each case carries its
+own `trusted` set. The cases cover acceptance, an untrusted signer, a retiring
+signer (rule 4), a tampered payload, an empty set, a duplicate `key_id`, a reversed
+window, replay at an equal and at an older `issued_at` (rule 6), and a correctly
+signed payload whose `type` is `"license"`. Every rejection reason appears at least
+once.
+
+### The vector keys
+
+The signing keys for the vectors are deterministic and **for tests only**. Each
+private key is PKCS#8 DER made of the hex prefix
+`302e020100300506032b657004220420` followed by a 32-byte seed:
+
+| `key_id`            | Seed (hex)                                                         |
+| ------------------- | ------------------------------------------------------------------ |
+| `test-vector-key`   | `000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f` |
+| `test-vector-key-2` | `202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f` |
+
+Because Ed25519 is deterministic, regenerating the files gives identical bytes. A
+product MUST NEVER add these keys to a production trusted set; anyone can sign with
+them.
+
+Regenerate both files with `pnpm --filter @platform/licensing vectors`; the package
+tests fail if either committed file differs from a fresh generation.
