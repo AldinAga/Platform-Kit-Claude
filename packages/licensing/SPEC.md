@@ -329,6 +329,35 @@ a module, not even a "safe" action of it, that was never bought. A state or expi
 mode the implementation does not recognise MUST be denied (`invalid_license`), never
 treated as `EXPIRED` and allowed in safe mode: unknown means fail closed.
 
+## Potpisani zahtevi (signed requests)
+
+An installation proves who it is to Centralni admin by signing every request with
+the Ed25519 key whose public half was registered at activation. The SDK exports
+`canonicalRequest`, `signRequest` and `verifyRequestSignature`; a product that
+cannot use the SDK must reproduce this byte for byte.
+
+**Headers:** `X-Installation-Id` (the installation's UUID), `X-Timestamp` (ISO 8601
+UTC with a literal `Z`, fractional seconds optional), `X-Nonce` (`[A-Za-z0-9_-]{16,64}`,
+never reused), `X-Signature` (base64url, no padding, of the 64-byte signature).
+
+**Signed string:** five lines joined by `\n`, no trailing newline:
+
+1. the HTTP method, upper-cased
+2. the request target exactly as sent, path plus query string, not normalised
+3. the `X-Timestamp` text, verbatim
+4. the `X-Nonce` text, verbatim
+5. the SHA-256 of the raw body bytes, lower-case hex (an empty body gives
+   `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`)
+
+**Signature:** Ed25519 over the UTF-8 bytes of that string. `signRequest` takes the
+private key as the raw 32-byte seed, base64url.
+
+**What the library does not check:** `verifyRequestSignature` is the signature
+only. The server must additionally reject a timestamp more than `MAX_CLOCK_SKEW_MS`
+(5 min) from its clock and a nonce it has already seen, and keep nonces for at
+least `NONCE_RETENTION_MS` (15 min, more than twice the skew, because a captured
+request is replayable for the whole window either side of its timestamp).
+
 ## 8. Test vectors
 
 `vectors/license-v1.json`:

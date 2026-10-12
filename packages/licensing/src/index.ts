@@ -32,5 +32,19 @@ export type {
   EvaluateInput,
   LicenseEvaluation,
 } from './evaluate.js';
+export {
+  HEADER_INSTALLATION_ID,
+  HEADER_TIMESTAMP,
+  HEADER_NONCE,
+  HEADER_SIGNATURE,
+  MAX_CLOCK_SKEW_MS,
+  NONCE_RETENTION_MS,
+  TIMESTAMP_PATTERN,
+  NONCE_PATTERN,
+  canonicalRequest,
+  signRequest,
+  verifyRequestSignature,
+} from './request-signature.js';
+export type { RequestParts, SignedRequestHeaders } from './request-signature.js';
 export { createAccessResolver } from './resolver.js';
 export type { AccessRequest, AccessReason, AccessDecision } from './resolver.js';

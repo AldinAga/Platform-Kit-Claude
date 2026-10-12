@@ -3,7 +3,8 @@
 Shared SDK for the multi-product licensing platform. A pnpm workspace with two
 packages:
 
-- `@platform/licensing`: licence and key-set signing and verification. The
+- `@platform/licensing`: licence and key-set signing and verification, plus the
+  installation request-signing scheme (`signRequest`, `verifyRequestSignature`). The
   contract is `packages/licensing/SPEC.md`, with conformance vectors in
   `packages/licensing/vectors/`.
 - `@platform/money`: integer minor-unit money arithmetic and formatting.
