@@ -8,9 +8,12 @@ Only one user can exist (`max_users: 1`).
 ## Start
 
 Docker (the NAS way; the same `config.yaml`, one named volume
-`platform-kit-verdaccio-storage` holding packages and `htpasswd`; a one-shot init
-service fixes the volume's ownership for Verdaccio's UID 10001):
+`platform-kit-verdaccio-storage` holding packages and `htpasswd`). Before the
+very first start, give the volume to Verdaccio's UID 10001 once (it is created
+root-owned); later starts need nothing:
 
+    docker volume create platform-kit-verdaccio-storage
+    docker run --rm -v platform-kit-verdaccio-storage:/s busybox:1.36.1 chown -R 10001:65533 /s
     docker compose -f infra/verdaccio/docker-compose.yml up -d
 
 On the NAS, replace `localhost` with the NAS host/port in `.npmrc`,
@@ -80,10 +83,15 @@ Komande ostaju na engleskom. `<NAS-IP>` je LAN adresa vašeg NAS-a.
    - Source: "Use existing docker-compose.yml"
    - Build/Start.
 
-   Container Manager na DSM 7.2+ podržava `depends_on` sa uslovima iz compose-a.
-   Servis `verdaccio-init` (busybox, jednokratno podešava vlasništvo nad volumenom)
-   će posle starta biti u stanju "Exited (0)" i to je očekivano; `platform-verdaccio`
-   mora biti "Running".
+   Pre prvog starta, jednom preko SSH-a, predajte volumen Verdaccio korisniku
+   (UID 10001), jer novi volumen pripada root-u:
+
+        sudo docker volume create platform-kit-verdaccio-storage
+        sudo docker run --rm -v platform-kit-verdaccio-storage:/s busybox:1.36.1 chown -R 10001:65533 /s
+
+   Ranije je to radio poseban servis `verdaccio-init`, ali se pokretao pri svakom
+   startu projekta i ostajao ugašen, pa je Container Manager slao mejl
+   "stopped unexpectedly". Posle starta `platform-verdaccio` mora biti "Running".
 
 3. **Port 4873 samo u LAN-u.** Na ruteru NE pravite prosleđivanje (port forwarding)
    za 4873. Opciono, u DSM-u: Control Panel → Security → Firewall, dodajte pravilo
@@ -134,10 +142,9 @@ Komande ostaju na engleskom. `<NAS-IP>` je LAN adresa vašeg NAS-a.
 
 ### Najčešći problemi
 
-- `EACCES` pri prvoj registraciji (`npm login`): `verdaccio-init` se nije
-  izvršio pa volumen ostaje u vlasništvu root-a. Ponovo pokrenite projekat
-  (Project → `platform-kit-verdaccio` → Action → Build/Restart) i proverite da je
-  `verdaccio-init` završio sa "Exited (0)".
+- `EACCES` pri prvoj registraciji (`npm login`): volumen je ostao u vlasništvu
+  root-a. Izvršite `chown` komandu iz koraka 2, pa restartujte projekat
+  (Project → `platform-kit-verdaccio` → Action → Restart).
 - `401` pri `npm i @platform/...`: u `.npmrc` nedostaje linija sa tokenom za NAS
   host, tj. `//<NAS-IP>:4873/:_authToken=<token>` (pored
   `@platform:registry=http://<NAS-IP>:4873`).
