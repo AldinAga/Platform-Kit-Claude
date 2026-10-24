@@ -1,0 +1,56 @@
+# CI for Platform Kit, run on the owner's NAS self-hosted runner
+# (labels: self-hosted, nas). The runner container mounts the Verdaccio
+# .npmrc as ~/.npmrc, so installs resolve through the LAN registry with no token
+# in this repo (the repo's own .npmrc is gitignored and points at localhost,
+# which is why it is absent from the checkout).
+#
+# Publishing to Verdaccio is deliberately NOT part of CI: it needs the registry
+# write token and must stay a manual, owner-run step.
+name: CI
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 20
+  PNPM_VERSION: 9.6.0
+
+jobs:
+  test:
+    name: Build, typecheck and tests
+    runs-on: [self-hosted, nas]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Build
+        run: pnpm build
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Registry guard script tests
+        run: pnpm test:scripts
