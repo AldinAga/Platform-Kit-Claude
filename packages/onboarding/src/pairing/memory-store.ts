@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AuthorityRef, Grant, GrantStore } from './grant.js';
+import type { AuthorityRef, ClaimOptions, Grant, GrantStore } from './grant.js';
 import { hashCode } from './hash.js';
 import { DEFAULT_TTL_MS } from './codes.js';
 import type { ConformanceHarness, ConformanceIds } from './conformance.js';
@@ -24,12 +24,18 @@ function sameAuthority(a: AuthorityRef, b: AuthorityRef): boolean {
  * claim runs synchronously (no await between the checks and the write), which is this store's
  * equivalent of a single conditional UPDATE.
  */
-export function createMemoryGrantStore(opts: { newDeviceId?: () => string } = {}): ConformanceHarness {
+export function createMemoryGrantStore<Extra extends object = {}>(
+  opts: {
+    newDeviceId?: () => string;
+    /** A product predicate over the grant and the claim options; false answers refused. */
+    allows?: (g: Grant, o: ClaimOptions<Extra> | undefined) => boolean;
+  } = {},
+): ConformanceHarness & { store: GrantStore<Extra> } {
   const newDeviceId = opts.newDeviceId ?? randomUUID;
   const grants = new Map<string, Grant>();
   const byHash = new Map<string, string>();
 
-  const store: GrantStore = {
+  const store: GrantStore<Extra> = {
     async claim(codeHash, by, now, o) {
       const id = byHash.get(codeHash);
       const g = id === undefined ? undefined : grants.get(id);
@@ -40,6 +46,8 @@ export function createMemoryGrantStore(opts: { newDeviceId?: () => string } = {}
       if (o?.expectedTenantId !== undefined && o.expectedTenantId !== g.tenantId) {
         return { ok: false, reason: 'tenant_mismatch' };
       }
+      // Last, so a product predicate never masks a base-contract reason.
+      if (opts.allows && !opts.allows(g, o)) return { ok: false, reason: 'refused' };
       g.claimedAt = now;
       g.claimedDeviceId = newDeviceId();
       return { ok: true, grant: { ...g } };

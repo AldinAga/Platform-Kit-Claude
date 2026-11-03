@@ -70,6 +70,18 @@ Failure reasons are reported in this precedence, first match wins:
 4. `wrong_authority`: the grant's authority differs from `by`: the kinds differ, or both
    are local with different `deviceId`.
 5. `tenant_mismatch`: `opts.expectedTenantId` is given and differs from the grant's tenant.
+6. `refused`: reserved for the product's own predicates (below). It ranks last, so a product
+   predicate is consulted only for a claim the base contract would let through.
+
+The `ClaimFailure` union lists the reasons in this order.
+
+Product predicates. `GrantStore<Extra extends object = {}>` takes
+`opts?: { expectedTenantId?: string } & Extra` (`ClaimOptions<Extra>`). A product puts its
+own claim conditions in `Extra`, checks them in the same conditional write, and answers
+`refused` when one fails. A refused claim also MODIFIES NOTHING. Extra's members SHOULD be
+optional with "absent means no extra condition": the conformance suite exercises only the base
+contract and never passes them. POS uses this to bind a claim to a gateway announcement
+(`announceId`, `announceSecret`).
 
 Store contract:
 
@@ -83,6 +95,9 @@ Store contract:
   single UPDATE matches no row may run a second, read-only query to name the reason.
 - On success the store sets `claimedAt = now` and `claimedDeviceId` (it mints the device)
   and returns the updated grant.
+- The store uses the `now` argument for the expiry comparison and for `claimedAt`, never its
+  own clock (`Date.now()`, SQL `now()`). The caller decides the instant, and the conformance
+  suite relies on that to test the expiry boundary.
 
 ## 8. Conformance suite
 

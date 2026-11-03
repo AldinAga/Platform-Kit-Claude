@@ -9,6 +9,35 @@ describe('memory store passes conformance', () => {
   runGrantStoreConformance(async () => createMemoryGrantStore(), { concurrency: true }, { describe, it });
 });
 
+/**
+ * A product store with its own claim predicate, shaped like POS binding a claim to a gateway
+ * announcement. The predicate sits in the same synchronous decision as the base checks.
+ */
+type AnnounceExtra = { announceId?: string };
+const announceBoundStore = (boundTo: string) =>
+  createMemoryGrantStore<AnnounceExtra>({
+    // Absent means no extra condition, so the base conformance run below is unaffected.
+    allows: (_g, o) => o?.announceId === undefined || o.announceId === boundTo,
+  });
+
+describe('a store with product-specific claim options', () => {
+  // A GrantStore<Extra> is accepted by the suite as it is: the suite exercises the base contract.
+  runGrantStoreConformance(async () => announceBoundStore('ann-1'), { concurrency: true }, { describe, it });
+
+  it('answers refused for its own predicate and modifies nothing', async () => {
+    const h = announceBoundStore('ann-1');
+    await h.seed({ id: 'g0', tenantId: 'tenant-1', code: 'K7QM3XPA', expiresAt: new Date('2099-01-01T00:00:00Z') });
+    const before = await h.read('g0');
+    const now = new Date('2026-01-01T00:00:00Z');
+    expect(await h.store.claim(hashCode('K7QM3XPA'), { kind: 'cloud' }, now, { announceId: 'ann-2' })).toEqual({
+      ok: false,
+      reason: 'refused',
+    });
+    expect(await h.read('g0')).toEqual(before);
+    expect((await h.store.claim(hashCode('K7QM3XPA'), { kind: 'cloud' }, now, { announceId: 'ann-1' })).ok).toBe(true);
+  });
+});
+
 /** Runs the suite with a collecting `it`, so a failing case is data here instead of a red test. */
 async function failuresOf(make: () => Promise<ConformanceHarness>, concurrency: boolean): Promise<string[]> {
   const cases: { name: string; fn: () => Promise<void> | void }[] = [];
