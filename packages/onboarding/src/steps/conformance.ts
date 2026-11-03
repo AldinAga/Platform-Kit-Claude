@@ -40,6 +40,13 @@ export function runStepConformance<Ctx, S>(
         assert.ok(Object.hasOwn(opts.inputs, step.key), `step "${step.key}": no input supplied`);
         const input = opts.inputs[step.key];
         const ctx = await opts.makeCtx();
+        // A step already done on a fresh context would never be shown as pending, and a no-op run
+        // would pass every check below. Requiring false first makes the later true mean "run did it".
+        assert.equal(
+          await step.isDone(ctx),
+          false,
+          `step "${step.key}": isDone is already true on a fresh context, before any run`,
+        );
 
         const first = await step.run(ctx, input);
         assert.equal(

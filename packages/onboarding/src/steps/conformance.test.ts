@@ -95,13 +95,28 @@ describe('the step conformance suite', () => {
     const flaky: StepDefinition<Db> = {
       ...idempotent,
       key: 'flaky',
-      // Done from the first run on, so only the refusal on repeat can fail this case.
-      isDone: async () => true,
+      // Pending until the first run, done from then on, so only the refusal on repeat can fail this case.
+      isDone: async () => calls > 0,
       run: async () => (++calls === 1 ? { status: 'done', resultRef: null } : { status: 'refused', message: 'already exists' }),
     };
     const r = await run([flaky], opts({ flaky: 1 }));
     expect(r.failed).toHaveLength(1);
     expect(r.failed[0].error).toContain('already exists');
+  });
+
+  it('fails a step that is already done on a fresh context', async () => {
+    // isDone always true and run a no-op: idempotent by construction, so every other check passes,
+    // yet the step can never be shown as pending and proves nothing about run.
+    const hollow: StepDefinition<Db> = {
+      ...idempotent,
+      key: 'hollow',
+      isDone: async () => true,
+      run: async () => ({ status: 'done', resultRef: null }),
+    };
+    const r = await run([hollow], opts({ hollow: 1 }));
+    expect(r.failed).toHaveLength(1);
+    expect(r.failed[0].error).toContain('hollow');
+    expect(r.failed[0].error).toContain('fresh');
   });
 
   it('fails a step whose isDone is false after it ran', async () => {

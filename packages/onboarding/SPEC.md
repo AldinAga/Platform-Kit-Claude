@@ -168,7 +168,11 @@ called from the product's own Jest or Vitest file, with the same `t` rules as se
 (a snapshot of everything observable) and an optional `equal(a, b)` that throws when two
 snapshots differ (default: `assert.deepStrictEqual`). The product owns `observe` and
 `equal`, because only it knows what is state and what is noise. For each step it registers
-one test that runs the step, checks `isDone`, runs it again, and requires a `done` result
-both times, equal snapshots, and `isDone` still true. The supplied input MUST succeed:
+one test that requires `isDone` to be false on the fresh context, runs the step, checks
+`isDone`, runs it again, and requires a `done` result both times, equal snapshots, and
+`isDone` still true. The first check exists because a step whose `isDone` is always true and
+whose `run` does nothing would otherwise pass: it is idempotent by construction, yet it is
+never shown as pending and proves nothing about `run`. So `makeCtx` MUST return a context
+in which no step of the plan is done yet. The supplied input MUST succeed:
 a first-run refusal, or a missing input for a step, fails that step's test and names the
 step. `observe` must return a copy, not a live object, or the two snapshots cannot differ.
