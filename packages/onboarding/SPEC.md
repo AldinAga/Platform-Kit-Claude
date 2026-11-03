@@ -1,7 +1,8 @@
-# Onboarding: pairing codes, version 0
+# @platform/onboarding: pairing, credentials and first-run steps, version 0
 
-This document describes what `@platform/onboarding` guarantees about pairing codes.
-Where this text and the reference implementation could be read differently, the
+This document describes what `@platform/onboarding` guarantees through each of its entry
+points: `@platform/onboarding`, `./pairing`, `./pairing/node`, `./pairing/conformance`,
+`./steps` and `./steps/conformance` (section 4 says which runs where). Where this text and the reference implementation could be read differently, the
 implementation and `vectors/codes.json` win; report the discrepancy so the text can
 be fixed. Words in capitals (MUST, MUST NOT) are requirements.
 
@@ -106,12 +107,12 @@ contract and never passes them. POS uses this to bind a claim to a gateway annou
 Store contract:
 
 - `claim` MUST be one atomic conditional write (one `UPDATE ... WHERE code_hash = $hash
-  AND claimed_at IS NULL AND expires_at > now AND <authority match> AND <tenant match,
-  when expectedTenantId is given> ... RETURNING`, with the returned row checked), never
-  read-then-write. Of two concurrent claims of one code, exactly one
+  AND claimed_at IS NULL AND expires_at > $now AND <authority match> AND <tenant match,
+  when expectedTenantId is given> AND <Extra predicates> ... RETURNING`, with the returned
+  row checked), never read-then-write. Of two concurrent claims of one code, exactly one
   succeeds and the other gets `used`.
-- A failed claim MODIFIES NOTHING. After `expired`, `wrong_authority` or `tenant_mismatch`
-  the grant is unchanged and stays claimable by whoever is entitled to it. A store whose
+- A failed claim MODIFIES NOTHING. After `expired`, `wrong_authority`, `tenant_mismatch` or
+  `refused` the grant is unchanged and stays claimable by whoever is entitled to it. A store whose
   single UPDATE matches no row may run a second, read-only query to name the reason.
 - On success the store sets `claimedAt = now` and `claimedDeviceId` (it mints the device)
   and returns the updated grant.
@@ -136,8 +137,12 @@ invented id with a driver error (Postgres `22P02`, `23503`) instead of answering
 foreign keys, so `make()` creates the rows first: two tenants, two gateway devices and one
 device for the grant seeded as already claimed. `grantId(i)` MUST be stable per `i` and
 distinct across `i`; one harness receives at most 25 grants (`i` = 0..24). The suite always
-passes `id`, `tenantId` and `expiresAt` to `seed`; the store fills every other field. Pass `concurrency: true` only for stores that really arbitrate concurrent
-claims (a real database does). The package's own test runs the suite against deliberately
+passes `id`, `tenantId` and `expiresAt` to `seed`; the store fills every other field.
+
+Pass `concurrency: true` only for stores that really arbitrate concurrent claims (a real
+database does). With `false` the race case is registered through `it.skip`, or, on a runner
+without `skip`, as a passing case whose name ends in `(skipped: concurrency opted out)`, so
+the opt-out stays visible in the report. The package's own test runs the suite against deliberately
 broken stores to prove it can fail. The in-memory reference store is test-only and is not
 exported.
 
@@ -178,3 +183,32 @@ never shown as pending and proves nothing about `run`. So `makeCtx` MUST return 
 in which no step of the plan is done yet. The supplied input MUST succeed:
 a first-run refusal, or a missing input for a step, fails that step's test and names the
 step. `observe` must return a copy, not a live object, or the two snapshots cannot differ.
+
+## 10. Adopting in a product
+
+A product keeps its own tables and column names and maps them in its `GrantStore`. The
+package's field names do not change per product. For POS (`device_pairing_codes`):
+
+| `Grant` field | POS column | Note |
+| --- | --- | --- |
+| `id` | `id` (uuid) | |
+| `tenantId` | `tenant_id` (uuid, FK `tenants`) | |
+| `locationId` | `location_id` (uuid, nullable) | |
+| `productKey` | none | constant `'pos'` |
+| `deviceType` | `device_type` (enum) | |
+| `authority` | `authority_device_id` (uuid, FK `devices`) | `null` means `{kind:'cloud'}`; a value means `{kind:'local', deviceId}` |
+| `stationId` | `kitchen_station_id` (uuid, nullable) | |
+| `displayName` | `display_name` | |
+| `expiresAt` | `expires_at` | |
+| `claimedAt` | `redeemed_at` | |
+| `claimedDeviceId` | `redeemed_device_id` (uuid, FK `devices`) | the device the store mints in the same transaction |
+| (lookup key) | `code_hash` | `hashCode(code)`, §3 |
+
+The store compares `expires_at` with the `now` argument and writes `redeemed_at = now`. It
+MUST NOT read `Date.now()`, `new Date()` or SQL `now()` inside `claim`, or the conformance
+expiry cases test the wrong clock.
+
+POS's own predicates (the announcement binding on `located_announce_id` / `located_at`) go in
+`Extra` and answer `refused` (§7). POS's conformance `make()` inserts two tenants and three
+devices (two gateways and the device of the already-claimed grant) and returns their uuids as
+`ids` (§8); `grantId(i)` returns uuids generated once per harness.
