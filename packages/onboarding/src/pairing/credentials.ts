@@ -15,6 +15,8 @@ export function hashCredential(credential: string): string {
  * throws on unequal lengths, so length is compared first (a length mismatch leaks nothing
  * useful: every valid digest has the same length). A missing stored hash or presented value
  * is simply false, so callers can map every failure to one uniform 401.
+ * The presented value is hashed before any early return, so a missing stored hash costs the same
+ * digest work as a wrong credential (SPEC section 6).
  */
 export function verifyCredential(storedHash: string | null, presented: string | undefined): boolean {
   // Hash first, before any early return: answering "no such device" without the digest work

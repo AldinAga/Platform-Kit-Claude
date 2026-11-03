@@ -135,7 +135,9 @@ only its database knows what it accepts: a store with uuid and foreign-key colum
 invented id with a driver error (Postgres `22P02`, `23503`) instead of answering
 `tenant_mismatch` or `wrong_authority`. Each value MUST be valid and satisfy the store's
 foreign keys, so `make()` creates the rows first: two tenants, two gateway devices and one
-device for the grant seeded as already claimed. `grantId(i)` MUST be stable per `i` and
+device for the grant seeded as already claimed. `gatewayId` and `claimedDeviceId` MUST belong to `tenantId`, because the
+suite seeds grants of `tenantId` with them. `otherGatewayId` is only ever presented as a foreign
+claimer, never stored on a grant, so it may belong to either tenant. `grantId(i)` MUST be stable per `i` and
 distinct across `i`; one harness receives at most 25 grants (`i` = 0..24). The suite always
 passes `id`, `tenantId` and `expiresAt` to `seed`; the store fills every other field.
 
@@ -210,5 +212,6 @@ expiry cases test the wrong clock.
 
 POS's own predicates (the announcement binding on `located_announce_id` / `located_at`) go in
 `Extra` and answer `refused` (§7). POS's conformance `make()` inserts two tenants and three
-devices (two gateways and the device of the already-claimed grant) and returns their uuids as
+devices (two gateways and the device of the already-claimed grant; the first gateway and the
+claimed-grant device under `tenantId`, the second gateway under either tenant) and returns their uuids as
 `ids` (§8); `grantId(i)` returns uuids generated once per harness.
