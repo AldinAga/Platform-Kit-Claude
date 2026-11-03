@@ -35,6 +35,26 @@
         "types": "./dist/pairing/node.d.cts",
         "default": "./dist/pairing/node.cjs"
       }
+    },
+    "./steps": {
+      "import": {
+        "types": "./dist/steps/index.d.ts",
+        "default": "./dist/steps/index.js"
+      },
+      "require": {
+        "types": "./dist/steps/index.d.cts",
+        "default": "./dist/steps/index.cjs"
+      }
+    },
+    "./steps/conformance": {
+      "import": {
+        "types": "./dist/steps/conformance.d.ts",
+        "default": "./dist/steps/conformance.js"
+      },
+      "require": {
+        "types": "./dist/steps/conformance.d.cts",
+        "default": "./dist/steps/conformance.cjs"
+      }
     }
   },
   "files": [

@@ -95,3 +95,37 @@ stored grant. Pass `concurrency: true` only for stores that really arbitrate con
 claims (a real database does). The package's own test runs the suite against deliberately
 broken stores to prove it can fail. The in-memory reference store is test-only and is not
 exported.
+
+## 9. Steps (first-run wizard)
+
+`@platform/onboarding/steps` (browser-safe, also re-exported from the root) defines the
+contract for a "first run" list of setup steps. A product supplies its own steps; the
+guarantees below are the same for all of them.
+
+A `StepDefinition<Ctx>` has a unique `key`, a `title`, a `skippable` flag, `isDone(ctx)`,
+`run(ctx, input)` and an optional `isSkipped(ctx)`. `run` returns
+`{ status: 'done', resultRef }` or `{ status: 'refused', message }`. A refusal is the
+expected answer to bad input and MUST NOT be thrown. A `FirstRunPlan<Ctx>` is an ordered
+array of steps.
+
+Pending rule. `firstPendingStep(plan, ctx)` returns the key of the first step, in plan
+order, that is neither done nor skipped, or `null` when none is left. A step counts as
+skipped only when `skippable` is true and `isSkipped(ctx)` returns true. The product's
+context knows what the owner skipped; the contract stores nothing. A required step stays
+pending even if `isSkipped` says true, and a step without `isSkipped` is never skipped.
+
+Idempotency rule. `run` MUST be idempotent: running it again with the same input leaves
+the same observable state and returns `done` again. `isDone` MUST be true after a `done`
+run, and it SHOULD be derived from the product's data instead of a separate flag.
+
+Conformance. `runStepConformance(plan, opts, t?)` is exported from
+`@platform/onboarding/steps/conformance` (Node-only, it needs `node:assert`) and is
+called from the product's own Jest or Vitest file, with the same `t` rules as section 8.
+`opts` holds `makeCtx` (a fresh context per step), `inputs` (input by step key), `observe`
+(a snapshot of everything observable) and an optional `equal(a, b)` that throws when two
+snapshots differ (default: `assert.deepStrictEqual`). The product owns `observe` and
+`equal`, because only it knows what is state and what is noise. For each step it registers
+one test that runs the step, checks `isDone`, runs it again, and requires a `done` result
+both times, equal snapshots, and `isDone` still true. The supplied input MUST succeed:
+a first-run refusal, or a missing input for a step, fails that step's test and names the
+step. `observe` must return a copy, not a live object, or the two snapshots cannot differ.
