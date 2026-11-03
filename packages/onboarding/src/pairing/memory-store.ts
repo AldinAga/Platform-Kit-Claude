@@ -1,0 +1,65 @@
+import { randomUUID } from 'node:crypto';
+import type { AuthorityRef, Grant, GrantStore } from './grant.js';
+import { hashCode } from './hash.js';
+import { DEFAULT_TTL_MS } from './codes.js';
+import type { ConformanceHarness } from './conformance.js';
+
+function sameAuthority(a: AuthorityRef, b: AuthorityRef): boolean {
+  if (a.kind !== b.kind) return false;
+  return a.kind === 'cloud' || (b.kind === 'local' && a.deviceId === b.deviceId);
+}
+
+/**
+ * Reference store for tests only; deliberately not exported from the package entries. The whole
+ * claim runs synchronously (no await between the checks and the write), which is this store's
+ * equivalent of a single conditional UPDATE.
+ */
+export function createMemoryGrantStore(opts: { newDeviceId?: () => string } = {}): ConformanceHarness {
+  const newDeviceId = opts.newDeviceId ?? randomUUID;
+  const grants = new Map<string, Grant>();
+  const byHash = new Map<string, string>();
+
+  const store: GrantStore = {
+    async claim(codeHash, by, now, o) {
+      const id = byHash.get(codeHash);
+      const g = id === undefined ? undefined : grants.get(id);
+      if (!g) return { ok: false, reason: 'not_found' };
+      if (g.claimedAt) return { ok: false, reason: 'used' };
+      if (g.expiresAt.getTime() <= now.getTime()) return { ok: false, reason: 'expired' };
+      if (!sameAuthority(g.authority, by)) return { ok: false, reason: 'wrong_authority' };
+      if (o?.expectedTenantId !== undefined && o.expectedTenantId !== g.tenantId) {
+        return { ok: false, reason: 'tenant_mismatch' };
+      }
+      g.claimedAt = now;
+      g.claimedDeviceId = newDeviceId();
+      return { ok: true, grant: { ...g } };
+    },
+  };
+
+  return {
+    store,
+    async seed({ code, ...rest }) {
+      const grant: Grant = {
+        id: randomUUID(),
+        tenantId: 'tenant-1',
+        locationId: null,
+        productKey: 'pos',
+        deviceType: 'terminal',
+        authority: { kind: 'cloud' },
+        stationId: null,
+        displayName: null,
+        expiresAt: new Date(Date.now() + DEFAULT_TTL_MS),
+        claimedAt: null,
+        claimedDeviceId: null,
+        ...rest,
+      };
+      grants.set(grant.id, grant);
+      byHash.set(hashCode(code), grant.id);
+    },
+    async read(id) {
+      const g = grants.get(id);
+      if (!g) throw new Error(`no grant ${id}`);
+      return { ...g };
+    },
+  };
+}

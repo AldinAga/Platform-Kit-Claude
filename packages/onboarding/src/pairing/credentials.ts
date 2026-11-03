@@ -1,0 +1,25 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+
+/** Plaintext device credential, handed to the device exactly once at pairing redemption. */
+export function mintCredential(): string {
+  return randomBytes(32).toString('hex');
+}
+
+/** Only this digest is stored; a database leak then does not yield usable credentials. */
+export function hashCredential(credential: string): string {
+  return createHash('sha256').update(credential).digest('hex');
+}
+
+/**
+ * Constant-time check of a presented credential against the stored digest. `timingSafeEqual`
+ * throws on unequal lengths, so length is compared first (a length mismatch leaks nothing
+ * useful: every valid digest has the same length). A missing stored hash or presented value
+ * is simply false, so callers can map every failure to one uniform 401.
+ */
+export function verifyCredential(storedHash: string | null, presented: string | undefined): boolean {
+  if (storedHash == null || presented == null) return false;
+  const expected = Buffer.from(storedHash, 'utf8');
+  const actual = Buffer.from(hashCredential(presented), 'utf8');
+  if (expected.length !== actual.length) return false;
+  return timingSafeEqual(expected, actual);
+}
