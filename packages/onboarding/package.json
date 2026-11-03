@@ -1,0 +1,60 @@
+{
+  "name": "@platform/onboarding",
+  "version": "0.0.0",
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./pairing": {
+      "import": {
+        "types": "./dist/pairing/index.d.ts",
+        "default": "./dist/pairing/index.js"
+      },
+      "require": {
+        "types": "./dist/pairing/index.d.cts",
+        "default": "./dist/pairing/index.cjs"
+      }
+    },
+    "./pairing/node": {
+      "import": {
+        "types": "./dist/pairing/node.d.ts",
+        "default": "./dist/pairing/node.js"
+      },
+      "require": {
+        "types": "./dist/pairing/node.d.cts",
+        "default": "./dist/pairing/node.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "SPEC.md",
+    "vectors"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "jsdom": "^25",
+    "tsup": "^8.2.0",
+    "typescript": "^5.5.3",
+    "vitest": "^2.0.0"
+  }
+}
