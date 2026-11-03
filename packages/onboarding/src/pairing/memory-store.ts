@@ -2,7 +2,17 @@ import { randomUUID } from 'node:crypto';
 import type { AuthorityRef, Grant, GrantStore } from './grant.js';
 import { hashCode } from './hash.js';
 import { DEFAULT_TTL_MS } from './codes.js';
-import type { ConformanceHarness } from './conformance.js';
+import type { ConformanceHarness, ConformanceIds } from './conformance.js';
+
+/** Plain strings are enough here: the in-memory store has no column types or foreign keys. */
+export const MEMORY_IDS: ConformanceIds = {
+  tenantId: 'tenant-1',
+  otherTenantId: 'tenant-2',
+  gatewayId: 'gw-1',
+  otherGatewayId: 'gw-2',
+  claimedDeviceId: 'dev-0',
+  grantId: (i) => 'g' + i,
+};
 
 function sameAuthority(a: AuthorityRef, b: AuthorityRef): boolean {
   if (a.kind !== b.kind) return false;
@@ -38,6 +48,7 @@ export function createMemoryGrantStore(opts: { newDeviceId?: () => string } = {}
 
   return {
     store,
+    ids: MEMORY_IDS,
     async seed({ code, ...rest }) {
       const grant: Grant = {
         id: randomUUID(),

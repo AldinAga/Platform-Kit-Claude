@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { runGrantStoreConformance, type ConformanceHarness } from './conformance.js';
-import type { ClaimFailure, Grant, GrantStore } from './grant.js';
+import type { AuthorityRef, ClaimFailure, Grant, GrantStore } from './grant.js';
 import { hashCode } from './hash.js';
-import { createMemoryGrantStore } from './memory-store.js';
+import { createMemoryGrantStore, MEMORY_IDS } from './memory-store.js';
 
 describe('memory store passes conformance', () => {
   // Vitest runs without globals here, so hand over describe/it explicitly.
@@ -75,6 +75,57 @@ describe('the conformance suite detects broken stores', () => {
     expect(failed).toContain('expired claim fails with expired and leaves claimedAt null');
   });
 
+  it('uses only the ids the adopter supplied', async () => {
+    // A Postgres store with uuid and foreign-key columns rejects any id it did not create (22P02 or
+    // 23503) before the claim logic runs, so a single hardcoded id would turn a contract answer into
+    // a driver error. Distinctive values make any id the suite invents stand out.
+    const ids = {
+      tenantId: 'fx-tenant-a',
+      otherTenantId: 'fx-tenant-b',
+      gatewayId: 'fx-gateway-a',
+      otherGatewayId: 'fx-gateway-b',
+      claimedDeviceId: 'fx-device-0',
+      grantId: (i: number) => `fx-grant-${i}`,
+    };
+    const allowed = new Set([ids.tenantId, ids.otherTenantId, ids.gatewayId, ids.otherGatewayId, ids.claimedDeviceId]);
+    const isFixture = (v: string) => allowed.has(v) || /^fx-grant-\d+$/.test(v);
+    const seen: string[] = [];
+    const note = (v: string | null | undefined) => {
+      if (typeof v === 'string') seen.push(v);
+    };
+    const authorityId = (a: AuthorityRef | undefined) => (a?.kind === 'local' ? a.deviceId : undefined);
+
+    await failuresOf(async () => {
+      const h = createMemoryGrantStore();
+      return {
+        ...h,
+        ids,
+        async seed(g) {
+          // The suite must name the id and tenant itself: an adopter's seed has no safe default.
+          seen.push(g.id ?? '<missing id>', g.tenantId ?? '<missing tenantId>');
+          note(authorityId(g.authority));
+          note(g.claimedDeviceId);
+          await h.seed(g);
+        },
+        async read(id) {
+          note(id);
+          return h.read(id);
+        },
+        store: {
+          async claim(codeHash, by, now, opts) {
+            note(authorityId(by));
+            note(opts?.expectedTenantId);
+            return h.store.claim(codeHash, by, now, opts);
+          },
+        },
+      };
+    }, true);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.filter((v) => !isFixture(v))).toEqual([]);
+    // Every fixture field is exercised, so a renamed field cannot silently fall out of use.
+    for (const v of allowed) expect(seen).toContain(v);
+  });
+
   it('registers the race case as a passing opt-out when the runner has no it.skip', async () => {
     const failed = await failuresOf(async () => createMemoryGrantStore(), false);
     expect(failed).toEqual([]);
@@ -96,6 +147,7 @@ describe('the conformance suite detects broken stores', () => {
       };
       return {
         store,
+        ids: MEMORY_IDS,
         async seed(g) {
           const full = {
             id: `g${grants.size}`, tenantId: 't1', locationId: null, productKey: 'pos', deviceType: 'terminal',

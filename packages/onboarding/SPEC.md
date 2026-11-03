@@ -90,8 +90,18 @@ Store contract:
 `@platform/onboarding/pairing/node` (it needs `node:assert`). Call it from the
 implementation's own Jest or Vitest file. It uses the runner's global `describe`/`it`,
 or the `t` argument when given (required under Vitest without `globals`), and does not import a test runner. `make` returns
-`{ store, seed, read }`; `seed` stores a grant under `hashCode(code)`, `read` returns the
-stored grant. Pass `concurrency: true` only for stores that really arbitrate concurrent
+`{ store, ids, seed, read }`; `seed` stores a grant under `hashCode(code)`, `read` returns the
+stored grant.
+
+`ids` is `{ tenantId, otherTenantId, gatewayId, otherGatewayId, claimedDeviceId,
+grantId(i) }`, and every id the suite uses comes from it. The adopter supplies them because
+only its database knows what it accepts: a store with uuid and foreign-key columns rejects an
+invented id with a driver error (Postgres `22P02`, `23503`) instead of answering
+`tenant_mismatch` or `wrong_authority`. Each value MUST be valid and satisfy the store's
+foreign keys, so `make()` creates the rows first: two tenants, two gateway devices and one
+device for the grant seeded as already claimed. `grantId(i)` MUST be stable per `i` and
+distinct across `i`; one harness receives at most 25 grants (`i` = 0..24). The suite always
+passes `id`, `tenantId` and `expiresAt` to `seed`; the store fills every other field. Pass `concurrency: true` only for stores that really arbitrate concurrent
 claims (a real database does). The package's own test runs the suite against deliberately
 broken stores to prove it can fail. The in-memory reference store is test-only and is not
 exported.
