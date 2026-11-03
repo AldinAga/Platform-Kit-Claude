@@ -49,6 +49,37 @@ describe('the conformance suite detects broken stores', () => {
     expect(failed).toContain('tenant_mismatch leaves the grant claimable');
   });
 
+  it('fails a store that modifies the grant on a failed claim', async () => {
+    const failed = await failuresOf(async () => {
+      const h = createMemoryGrantStore();
+      const known = new Map<string, { id: string; code: string }>();
+      return {
+        ...h,
+        async seed(g) {
+          await h.seed(g);
+          known.set(hashCode(g.code), { id: g.id!, code: g.code });
+        },
+        store: {
+          async claim(codeHash, by, now, opts) {
+            const r = await h.store.claim(codeHash, by, now, opts);
+            const k = known.get(codeHash);
+            if (!r.ok && r.reason === 'expired' && k) {
+              // Side effect on failure: re-seeds the grant with a tampered display name.
+              await h.seed({ ...(await h.read(k.id)), code: k.code, displayName: 'tampered' });
+            }
+            return r;
+          },
+        },
+      };
+    }, false);
+    expect(failed).toContain('expired claim fails with expired and leaves claimedAt null');
+  });
+
+  it('registers the race case as a passing opt-out when the runner has no it.skip', async () => {
+    const failed = await failuresOf(async () => createMemoryGrantStore(), false);
+    expect(failed).toEqual([]);
+  });
+
   it('fails a store where both concurrent claims win', async () => {
     const failed = await failuresOf(async () => {
       const grants = new Map<string, Grant>();

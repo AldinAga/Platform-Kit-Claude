@@ -17,7 +17,8 @@ export function hashCredential(credential: string): string {
  * is simply false, so callers can map every failure to one uniform 401.
  */
 export function verifyCredential(storedHash: string | null, presented: string | undefined): boolean {
-  if (storedHash == null || presented == null) return false;
+  // typeof, not == null: untyped callers (JS, DB drivers) can pass numbers or objects, which would throw below.
+  if (typeof storedHash !== 'string' || typeof presented !== 'string') return false;
   const expected = Buffer.from(storedHash, 'utf8');
   const actual = Buffer.from(hashCredential(presented), 'utf8');
   if (expected.length !== actual.length) return false;

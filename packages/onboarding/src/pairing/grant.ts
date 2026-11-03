@@ -30,7 +30,8 @@ export type ClaimResult = { ok: true; grant: Grant } | { ok: false; reason: Clai
 
 /**
  * Storage contract for claiming a grant. `claim` MUST be one atomic conditional write (a single
- * UPDATE ... WHERE claimed_at IS NULL AND expires_at > $now AND authority matches ... RETURNING),
+ * UPDATE ... WHERE code_hash = $hash AND claimed_at IS NULL AND expires_at > $now AND authority
+ * matches AND (tenant matches when expectedTenantId is given) ... RETURNING),
  * never read-then-write, so two concurrent claims of one code cannot both win. A failed claim
  * MUST NOT modify the grant: it stays claimable by whoever is entitled to it.
  * `expectedTenantId`, when given, must equal the grant's tenant; it is how a caller binds the

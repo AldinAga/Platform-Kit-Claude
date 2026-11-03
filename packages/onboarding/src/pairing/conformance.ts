@@ -11,14 +11,20 @@ export interface ConformanceHarness {
   read(id: string): Promise<Grant>;
 }
 
+type ItFn = ((name: string, fn: () => Promise<void> | void) => void) & {
+  skip?: (name: string, fn: () => Promise<void> | void) => void;
+};
+
 interface TestApi {
   describe(name: string, fn: () => void): void;
-  it(name: string, fn: () => Promise<void> | void): void;
+  it: ItFn;
 }
 
 const NOW = new Date('2026-01-01T12:00:00.000Z');
 const IN_10_MIN = new Date(NOW.getTime() + 10 * 60 * 1000);
 const CLOUD: AuthorityRef = { kind: 'cloud' };
+// One race can be won by luck, so the concurrency case repeats it with a distinct grant per round.
+const RACE_ROUNDS = 25;
 
 /**
  * Registers the claim-contract tests for a GrantStore implementation. It asserts with
@@ -40,6 +46,16 @@ export function runGrantStoreConformance(
     await h.seed({ id: 'g1', code: 'K7QM3XPA', expiresAt: IN_10_MIN, ...extra });
     return h;
   };
+  // "A failed claim modifies nothing": snapshot the whole grant before, compare it after.
+  const failsUnchanged = async (
+    h: ConformanceHarness,
+    args: Parameters<GrantStore['claim']>,
+    reason: string,
+  ) => {
+    const before = await h.read('g1');
+    assert.deepEqual(await h.store.claim(...args), { ok: false, reason });
+    assert.deepStrictEqual(await h.read('g1'), before);
+  };
   const hash = hashCode('K7QM 3XPA');
 
   describe('GrantStore conformance', () => {
@@ -51,13 +67,15 @@ export function runGrantStoreConformance(
       assert.equal(r.grant.id, 'g1');
       assert.equal(r.grant.claimedAt?.getTime(), NOW.getTime());
       assert.ok(r.grant.claimedDeviceId);
-      assert.equal((await read('g1')).claimedAt?.getTime(), NOW.getTime());
+      const stored = await read('g1');
+      assert.equal(stored.claimedAt?.getTime(), NOW.getTime());
+      assert.equal(stored.claimedDeviceId, r.grant.claimedDeviceId);
     });
 
     it('a second claim of the same code fails with used', async () => {
-      const { store } = await seeded();
-      assert.equal((await store.claim(hash, CLOUD, NOW)).ok, true);
-      assert.deepEqual(await store.claim(hash, CLOUD, NOW), { ok: false, reason: 'used' });
+      const h = await seeded();
+      assert.equal((await h.store.claim(hash, CLOUD, NOW)).ok, true);
+      await failsUnchanged(h, [hash, CLOUD, NOW], 'used');
     });
 
     it('unknown code fails with not_found', async () => {
@@ -66,45 +84,36 @@ export function runGrantStoreConformance(
     });
 
     it('expired claim fails with expired and leaves claimedAt null', async () => {
-      const { store, read } = await seeded();
+      const h = await seeded();
       // expiresAt <= now is expired: the boundary instant itself is already too late.
-      assert.deepEqual(await store.claim(hash, CLOUD, IN_10_MIN), { ok: false, reason: 'expired' });
-      const after = await read('g1');
+      await failsUnchanged(h, [hash, CLOUD, IN_10_MIN], 'expired');
+      const after = await h.read('g1');
       assert.equal(after.claimedAt, null);
       assert.equal(after.claimedDeviceId, null);
-      assert.equal((await store.claim(hash, CLOUD, NOW)).ok, true);
+      assert.equal((await h.store.claim(hash, CLOUD, NOW)).ok, true);
     });
 
     it('foreign authority fails with wrong_authority and leaves the grant claimable', async () => {
       const gateway: AuthorityRef = { kind: 'local', deviceId: 'gw-1' };
-      const { store, read } = await seeded({ authority: gateway });
-      assert.deepEqual(await store.claim(hash, CLOUD, NOW), { ok: false, reason: 'wrong_authority' });
-      assert.deepEqual(await store.claim(hash, { kind: 'local', deviceId: 'gw-2' }, NOW), {
-        ok: false,
-        reason: 'wrong_authority',
-      });
-      assert.equal((await read('g1')).claimedAt, null);
-      assert.equal((await store.claim(hash, gateway, NOW)).ok, true);
+      const h = await seeded({ authority: gateway });
+      await failsUnchanged(h, [hash, CLOUD, NOW], 'wrong_authority');
+      await failsUnchanged(h, [hash, { kind: 'local', deviceId: 'gw-2' }, NOW], 'wrong_authority');
+      assert.equal((await h.read('g1')).claimedAt, null);
+      assert.equal((await h.store.claim(hash, gateway, NOW)).ok, true);
     });
 
     it('a cloud grant is not claimable by a local authority', async () => {
-      const { store } = await seeded();
-      assert.deepEqual(await store.claim(hash, { kind: 'local', deviceId: 'gw-1' }, NOW), {
-        ok: false,
-        reason: 'wrong_authority',
-      });
+      const h = await seeded();
+      await failsUnchanged(h, [hash, { kind: 'local', deviceId: 'gw-1' }, NOW], 'wrong_authority');
     });
 
     it('tenant_mismatch leaves the grant claimable', async () => {
-      const { store, read } = await seeded({ tenantId: 'tenant-1' });
-      assert.deepEqual(await store.claim(hash, CLOUD, NOW, { expectedTenantId: 'tenant-2' }), {
-        ok: false,
-        reason: 'tenant_mismatch',
-      });
-      const after = await read('g1');
+      const h = await seeded({ tenantId: 'tenant-1' });
+      await failsUnchanged(h, [hash, CLOUD, NOW, { expectedTenantId: 'tenant-2' }], 'tenant_mismatch');
+      const after = await h.read('g1');
       assert.equal(after.claimedAt, null);
       assert.equal(after.claimedDeviceId, null);
-      assert.equal((await store.claim(hash, CLOUD, NOW, { expectedTenantId: 'tenant-1' })).ok, true);
+      assert.equal((await h.store.claim(hash, CLOUD, NOW, { expectedTenantId: 'tenant-1' })).ok, true);
     });
 
     it('failure precedence: used, then expired, then wrong_authority, then tenant_mismatch', async () => {
@@ -113,27 +122,39 @@ export function runGrantStoreConformance(
 
       // Everything wrong at once, but already claimed: used wins.
       let h = await seeded({ authority: gateway, claimedAt: NOW, claimedDeviceId: 'dev-0' });
-      assert.deepEqual(await h.store.claim(hash, CLOUD, IN_10_MIN, wrongTenant), { ok: false, reason: 'used' });
+      await failsUnchanged(h, [hash, CLOUD, IN_10_MIN, wrongTenant], 'used');
 
       // Expired, foreign authority and wrong tenant: expired wins.
       h = await seeded({ authority: gateway });
-      assert.deepEqual(await h.store.claim(hash, CLOUD, IN_10_MIN, wrongTenant), { ok: false, reason: 'expired' });
+      await failsUnchanged(h, [hash, CLOUD, IN_10_MIN, wrongTenant], 'expired');
 
       // Live, foreign authority and wrong tenant: wrong_authority wins.
       h = await seeded({ authority: gateway });
-      assert.deepEqual(await h.store.claim(hash, CLOUD, NOW, wrongTenant), { ok: false, reason: 'wrong_authority' });
+      await failsUnchanged(h, [hash, CLOUD, NOW, wrongTenant], 'wrong_authority');
     });
 
-    if (opts.concurrency) {
-      it('exactly one of two concurrent claims wins', async () => {
-        const { store, read } = await seeded();
-        const results = await Promise.all([store.claim(hash, CLOUD, NOW), store.claim(hash, CLOUD, NOW)]);
-        assert.equal(results.filter((r) => r.ok).length, 1);
-        const loser = results.find((r) => !r.ok);
-        assert.deepEqual(loser, { ok: false, reason: 'used' });
+    const raceName = 'exactly one of two concurrent claims wins';
+    const race = async () => {
+      const h = await make();
+      for (let i = 0; i < RACE_ROUNDS; i++) {
+        const code = `RACE${String(i).padStart(4, '0')}`;
+        const id = `race-${i}`;
+        await h.seed({ id, code, expiresAt: IN_10_MIN });
+        const codeHash = hashCode(code);
+        const results = await Promise.all([h.store.claim(codeHash, CLOUD, NOW), h.store.claim(codeHash, CLOUD, NOW)]);
+        assert.equal(results.filter((r) => r.ok).length, 1, `round ${i}: exactly one winner`);
+        assert.deepEqual(results.find((r) => !r.ok), { ok: false, reason: 'used' }, `round ${i}: loser`);
         const winner = results.find((r) => r.ok);
-        assert.equal(winner?.ok && winner.grant.claimedDeviceId, (await read('g1')).claimedDeviceId);
-      });
+        assert.equal(winner?.ok && winner.grant.claimedDeviceId, (await h.read(id)).claimedDeviceId);
+      }
+    };
+    if (opts.concurrency) {
+      it(raceName, race);
+    } else if (it.skip) {
+      // Reported as skipped, so an opt-out cannot pass for coverage.
+      it.skip(raceName, race);
+    } else {
+      it(`${raceName} (skipped: concurrency opted out)`, () => {});
     }
   });
 }

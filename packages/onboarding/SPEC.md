@@ -73,9 +73,10 @@ Failure reasons are reported in this precedence, first match wins:
 
 Store contract:
 
-- `claim` MUST be one atomic conditional write (one `UPDATE ... WHERE claimed_at IS NULL
-  AND expires_at > now AND <authority and tenant match> ... RETURNING`, with the returned
-  row checked), never read-then-write. Of two concurrent claims of one code, exactly one
+- `claim` MUST be one atomic conditional write (one `UPDATE ... WHERE code_hash = $hash
+  AND claimed_at IS NULL AND expires_at > now AND <authority match> AND <tenant match,
+  when expectedTenantId is given> ... RETURNING`, with the returned row checked), never
+  read-then-write. Of two concurrent claims of one code, exactly one
   succeeds and the other gets `used`.
 - A failed claim MODIFIES NOTHING. After `expired`, `wrong_authority` or `tenant_mismatch`
   the grant is unchanged and stays claimable by whoever is entitled to it. A store whose

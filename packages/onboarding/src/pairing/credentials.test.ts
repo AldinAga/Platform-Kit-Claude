@@ -29,6 +29,13 @@ describe('device credentials', () => {
     expect(verifyCredential(hashCredential('x'), undefined)).toBe(false);
   });
 
+  it('is false, without throwing, for non-string values', () => {
+    expect(verifyCredential(123 as any, 'x')).toBe(false);
+    expect(verifyCredential(hashCredential('x'), 123 as any)).toBe(false);
+    expect(verifyCredential({} as any, 'x')).toBe(false);
+    expect(verifyCredential(hashCredential('x'), {} as any)).toBe(false);
+  });
+
   it('is false, without throwing, when the stored hash has a different length', () => {
     expect(verifyCredential('abcd', 'x')).toBe(false);
     expect(verifyCredential(hashCredential('x') + '00', 'x')).toBe(false);
