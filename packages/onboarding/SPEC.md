@@ -52,7 +52,9 @@ argument: `{ describe, it }`, where `it.skip` is optional.
 Every subpath resolves its types under TypeScript `moduleResolution` `node16`/`nodenext`,
 `bundler`, and the legacy `node10` (a CommonJS project with no `moduleResolution`, such as
 a NestJS app with `"module": "commonjs"`). The last one ignores `exports`, so the package
-also carries `typesVersions` pointing each subpath at its CommonJS declarations.
+also carries `typesVersions` pointing each subpath at its CommonJS declarations
+(`dist/**/*.d.cts`), and the root `types` field at `dist/index.d.cts`. There is deliberately
+no `"*"` fallback: it would rewrite the root `types` path too and break the root import.
 
 ## 5. Test vectors
 

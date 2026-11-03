@@ -5,7 +5,26 @@
   "sideEffects": false,
   "main": "dist/index.cjs",
   "module": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "types": "dist/index.d.cts",
+  "typesVersions": {
+    "*": {
+      "pairing": [
+        "./dist/pairing/index.d.cts"
+      ],
+      "pairing/node": [
+        "./dist/pairing/node.d.cts"
+      ],
+      "pairing/conformance": [
+        "./dist/pairing/conformance.d.cts"
+      ],
+      "steps": [
+        "./dist/steps/index.d.cts"
+      ],
+      "steps/conformance": [
+        "./dist/steps/conformance.d.cts"
+      ]
+    }
+  },
   "exports": {
     ".": {
       "import": {
