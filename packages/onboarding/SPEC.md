@@ -33,10 +33,26 @@ displayed spelling of one code give the same hash. The expected values in
 
 ## 4. Entry points and browser safety
 
-- `@platform/onboarding` and `@platform/onboarding/pairing` are browser-safe. They
-  use `globalThis.crypto` (Web Crypto) and import no `node:` module.
-- `@platform/onboarding/pairing/node` is Node-only. It exports `hashCode`, which
-  needs `node:crypto`.
+The package has six entry points. The three browser-safe ones use `globalThis.crypto` (Web
+Crypto) where they need randomness and import no Node builtin, with or without the `node:`
+prefix. The package declares `"sideEffects": false`.
+
+| Entry | Runs in | Exports |
+| --- | --- | --- |
+| `@platform/onboarding` | browser and Node | everything in `./pairing` and `./steps` |
+| `@platform/onboarding/pairing` | browser and Node | code format (§1-2), grant types (§7) |
+| `@platform/onboarding/pairing/node` | Node only | all of `./pairing`, plus `hashCode` (§3) and the credential helpers (§6), which need `node:crypto` |
+| `@platform/onboarding/pairing/conformance` | Node only, in tests | `runGrantStoreConformance` and its types (§8), which need `node:assert` |
+| `@platform/onboarding/steps` | browser and Node | the first-run step contract (§9) |
+| `@platform/onboarding/steps/conformance` | Node only, in tests | `runStepConformance` (§9), which needs `node:assert` |
+
+Both conformance entries export the same `ConformanceTestApi` type for their optional `t`
+argument: `{ describe, it }`, where `it.skip` is optional.
+
+Every subpath resolves its types under TypeScript `moduleResolution` `node16`/`nodenext`,
+`bundler`, and the legacy `node10` (a CommonJS project with no `moduleResolution`, such as
+a NestJS app with `"module": "commonjs"`). The last one ignores `exports`, so the package
+also carries `typesVersions` pointing each subpath at its CommonJS declarations.
 
 ## 5. Test vectors
 
@@ -102,7 +118,7 @@ Store contract:
 ## 8. Conformance suite
 
 `runGrantStoreConformance(make, { concurrency }, t?)` is exported from
-`@platform/onboarding/pairing/node` (it needs `node:assert`). Call it from the
+`@platform/onboarding/pairing/conformance` (it needs `node:assert`). Call it from the
 implementation's own Jest or Vitest file. It uses the runner's global `describe`/`it`,
 or the `t` argument when given (required under Vitest without `globals`), and does not import a test runner. `make` returns
 `{ store, ids, seed, read }`; `seed` stores a grant under `hashCode(code)`, `read` returns the

@@ -2,6 +2,7 @@
   "name": "@platform/onboarding",
   "version": "0.0.0",
   "type": "module",
+  "sideEffects": false,
   "main": "dist/index.cjs",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -34,6 +35,16 @@
       "require": {
         "types": "./dist/pairing/node.d.cts",
         "default": "./dist/pairing/node.cjs"
+      }
+    },
+    "./pairing/conformance": {
+      "import": {
+        "types": "./dist/pairing/conformance.d.ts",
+        "default": "./dist/pairing/conformance.js"
+      },
+      "require": {
+        "types": "./dist/pairing/conformance.d.cts",
+        "default": "./dist/pairing/conformance.cjs"
       }
     },
     "./steps": {

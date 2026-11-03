@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import type { FirstRunPlan } from './index.js';
+import type { ConformanceTestApi } from '../conformance-api.js';
+
+export type { ConformanceTestApi, ConformanceTestFn } from '../conformance-api.js';
 
 export interface StepConformanceOptions<Ctx, S> {
   /** A fresh, isolated context per step, so one step's data cannot mask another's duplicate. */
@@ -12,12 +15,7 @@ export interface StepConformanceOptions<Ctx, S> {
   equal?: (a: S, b: S) => void;
 }
 
-type ItFn = (name: string, fn: () => Promise<void> | void) => void;
-
-interface TestApi {
-  describe(name: string, fn: () => void): void;
-  it: ItFn;
-}
+type TestApi = ConformanceTestApi;
 
 /**
  * Registers one test per step: run it twice on a fresh context and require the same observable

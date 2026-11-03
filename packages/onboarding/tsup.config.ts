@@ -6,6 +6,7 @@ export default defineConfig({
     index: 'src/index.ts',
     'pairing/index': 'src/pairing/index.ts',
     'pairing/node': 'src/pairing/node.ts',
+    'pairing/conformance': 'src/pairing/conformance.ts',
     'steps/index': 'src/steps/index.ts',
     'steps/conformance': 'src/steps/conformance.ts',
   },

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import type { AuthorityRef, Grant, GrantStore } from './grant.js';
 import { hashCode } from './hash.js';
+import type { ConformanceTestApi } from '../conformance-api.js';
+
+export type { ConformanceTestApi, ConformanceTestFn } from '../conformance-api.js';
 
 /**
  * Ids the suite uses, supplied by the implementation because only it knows what its database
@@ -41,14 +44,7 @@ export interface ConformanceHarness {
   read(id: string): Promise<Grant>;
 }
 
-type ItFn = ((name: string, fn: () => Promise<void> | void) => void) & {
-  skip?: (name: string, fn: () => Promise<void> | void) => void;
-};
-
-interface TestApi {
-  describe(name: string, fn: () => void): void;
-  it: ItFn;
-}
+type TestApi = ConformanceTestApi;
 
 const NOW = new Date('2026-01-01T12:00:00.000Z');
 const IN_10_MIN = new Date(NOW.getTime() + 10 * 60 * 1000);
