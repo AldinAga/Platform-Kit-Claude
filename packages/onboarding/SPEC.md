@@ -70,7 +70,9 @@ implementation, in any language, produces the expected value for every case.
 - `verifyCredential(storedHash, presented)` compares digests with a constant-time
   comparison over equal-length buffers. It returns false, never throws, for a null or
   undefined stored hash, an undefined presented value, or a stored hash of the wrong
-  length. A server MUST answer every such failure with the same 401.
+  length. A server MUST answer every such failure with the same 401. It hashes the
+  presented value before any early return, so a missing stored hash costs the same digest
+  as a wrong credential.
 
 ## 7. Grants and the claim contract
 

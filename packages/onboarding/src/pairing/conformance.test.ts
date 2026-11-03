@@ -39,7 +39,11 @@ describe('a store with product-specific claim options', () => {
 });
 
 /** Runs the suite with a collecting `it`, so a failing case is data here instead of a red test. */
-async function failuresOf(make: () => Promise<ConformanceHarness>, concurrency: boolean): Promise<string[]> {
+async function failuresOf(
+  make: () => Promise<ConformanceHarness>,
+  concurrency: boolean,
+  registered: string[] = [],
+): Promise<string[]> {
   const cases: { name: string; fn: () => Promise<void> | void }[] = [];
   runGrantStoreConformance(make, { concurrency }, {
     describe: (_name, fn) => fn(),
@@ -56,6 +60,7 @@ async function failuresOf(make: () => Promise<ConformanceHarness>, concurrency: 
     }
   }
   expect(cases.length).toBeGreaterThan(0);
+  registered.push(...cases.map((c) => c.name));
   return failed;
 }
 
@@ -156,8 +161,12 @@ describe('the conformance suite detects broken stores', () => {
   });
 
   it('registers the race case as a passing opt-out when the runner has no it.skip', async () => {
-    const failed = await failuresOf(async () => createMemoryGrantStore(), false);
+    const names: string[] = [];
+    const failed = await failuresOf(async () => createMemoryGrantStore(), false, names);
     expect(failed).toEqual([]);
+    // Without this the case could vanish silently and the empty failure list would still pass.
+    expect(names).toContain('exactly one of two concurrent claims wins (skipped: concurrency opted out)');
+    expect(names).not.toContain('exactly one of two concurrent claims wins');
   });
 
   it('fails a store where both concurrent claims win', async () => {
