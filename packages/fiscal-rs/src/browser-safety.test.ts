@@ -9,9 +9,17 @@ const BROWSER_ENTRIES = ['src/index.ts'];
 
 // The floor: files the walk from the root entry must reach. An empty or truncated walk fails here
 // instead of passing "no violations" on nothing.
-const REACHED_NOW = ['src/index.ts', 'src/types.ts', 'src/errors.ts'];
-// Task 3's modules (amounts, issue-payload, request, rules, retry, request-id) are enforced by the
-// equality test below; the plan's reach list names them as well.
+const REACHED_NOW = [
+  'src/index.ts',
+  'src/types.ts',
+  'src/errors.ts',
+  'src/amounts.ts',
+  'src/issue-payload.ts',
+  'src/request.ts',
+  'src/rules.ts',
+  'src/retry.ts',
+  'src/request-id.ts',
+];
 
 const SPECIFIER = [
   /\b(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g, // import x from '...', export * from '...'
