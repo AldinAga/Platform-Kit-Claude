@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadVectors } from '../../test/vectors.js';
 import { FiscalProviderError, isFiscalProviderError } from '../errors.js';
@@ -113,16 +114,25 @@ describe('PfrHttpProvider', () => {
   });
 
   it('aborts after timeoutMs and reports NETWORK_ERROR, retryable', async () => {
-    // This fetch never settles by itself; only the provider's abort signal can end it.
+    // This fetch never settles by itself; only the provider's abort signal can end it. A missing
+    // signal rejects with a distinct sentinel instead of a TypeError that would look like a pass.
     const fetchFn = ((_url: string, init: RequestInit) =>
       new Promise((_resolve, reject) => {
-        init.signal!.addEventListener('abort', () => reject(new Error('The operation was aborted')));
+        if (!(init.signal instanceof AbortSignal)) {
+          reject(new Error('SENTINEL: no abort signal was passed to fetch'));
+          return;
+        }
+        init.signal.addEventListener('abort', () => reject(new Error('The operation was aborted')));
       })) as unknown as typeof fetch;
     const started = Date.now();
     const { error } = await outcome(new PfrHttpProvider({ timeoutMs: 20, fetchFn }));
+    const elapsed = Date.now() - started;
+    expect(error!.message).toBe('The operation was aborted');
     expect(error!.errorCode).toBe('NETWORK_ERROR');
     expect(error!.retryable).toBe(true);
-    expect(Date.now() - started).toBeLessThan(2000);
+    // It waited for the timer: neither an immediate rejection nor a hang passes.
+    expect(elapsed).toBeGreaterThanOrEqual(15);
+    expect(elapsed).toBeLessThan(2000);
   });
 
   it('refuses an endpoint without baseUrl or apiKey before any fetch', async () => {
@@ -185,14 +195,14 @@ describe('PfrHttpProvider', () => {
   });
 
   it('reads no environment variable', () => {
-    const dir = resolve(process.cwd(), 'src');
+    const dir = resolve(fileURLToPath(new URL('../', import.meta.url)));
     const files = (readdirSync(dir, { recursive: true }) as string[])
       .map((f) => f.replaceAll('\\', '/'))
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
     expect(files.length).toBeGreaterThanOrEqual(10);
     expect(files).toContain('pfr/http-provider.ts');
     // The tests may read FISCAL_POS_ROOT; the shipped sources may not read anything.
-    const reads = /process\s*(?:\.\s*env|\[\s*['"`]env)/;
+    const reads = /\bprocess\s*(?:\.|\[)\s*['"`]?env|\{\s*env\s*\}\s*=\s*process/;
     const offenders = files.filter((f) => reads.test(readFileSync(resolve(dir, f), 'utf8')));
     expect(offenders).toEqual([]);
   });

@@ -3,11 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 // The build goes to a private directory, never to dist/: a test run cannot race with, or leave
 // behind, a `pnpm build`, and no other test reads dist/.
-const pkgRoot = process.cwd();
+const pkgRoot = fileURLToPath(new URL('..', import.meta.url));
 let outDir = '';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
