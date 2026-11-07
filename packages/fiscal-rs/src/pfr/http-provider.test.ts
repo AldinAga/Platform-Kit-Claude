@@ -1,0 +1,199 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { loadVectors } from '../../test/vectors.js';
+import { FiscalProviderError, isFiscalProviderError } from '../errors.js';
+import type { FiscalInvoiceRequest, PfrEndpoint } from '../types.js';
+import { PfrHttpProvider } from './http-provider.js';
+
+interface RequestCase {
+  name: string;
+  request: FiscalInvoiceRequest;
+  http: { method: string; url: string; headers: Record<string, string>; body: string };
+}
+
+interface ResponseCase {
+  name: string;
+  status: number;
+  body: string | null;
+  expected: {
+    result?: unknown;
+    error?: { retryable: boolean; errorCode: string | number; httpStatus: number; message: string };
+  };
+}
+
+const vectors = loadVectors();
+const endpoint = vectors.endpoint;
+const requestCases = vectors.requests as unknown as RequestCase[];
+const responseCases = vectors.responses as unknown as ResponseCase[];
+
+// Any valid request will do for the response vectors; the first recorded one is reused.
+const sampleRequest = requestCases[0].request;
+
+const realEndpoint: PfrEndpoint = { baseUrl: endpoint.baseUrl, apiKey: endpoint.apiKey };
+
+function respondWith(c: ResponseCase): typeof fetch {
+  return (async () => new Response(c.body, { status: c.status })) as typeof fetch;
+}
+
+/** Runs the call and returns the thrown error (or undefined) plus the result (or undefined). */
+async function outcome(provider: PfrHttpProvider, ep: PfrEndpoint = realEndpoint) {
+  try {
+    return { result: await provider.issueInvoice(ep, sampleRequest), error: undefined };
+  } catch (error) {
+    return { result: undefined, error: error as FiscalProviderError };
+  }
+}
+
+describe('PfrHttpProvider', () => {
+  it('sends the recorded method, url, headers and body for every requests vector', async () => {
+    expect(requestCases.length).toBeGreaterThanOrEqual(8);
+    for (const c of requestCases) {
+      const calls: { url: string; init: RequestInit }[] = [];
+      const fetchFn = (async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return new Response(JSON.stringify({ invoiceNumber: 'X' }), { status: 200 });
+      }) as unknown as typeof fetch;
+      await new PfrHttpProvider({ fetchFn }).issueInvoice(realEndpoint, c.request);
+      expect(calls, c.name).toHaveLength(1);
+      expect(calls[0].url, c.name).toBe(c.http.url);
+      expect(calls[0].init.method, c.name).toBe(c.http.method);
+      expect(calls[0].init.headers, c.name).toEqual(c.http.headers);
+      // The body is compared as a string: key order and non-ASCII bytes are part of the wire format.
+      expect(calls[0].init.body, c.name).toBe(c.http.body);
+    }
+  });
+
+  it('maps every recorded response to the recorded result or error', async () => {
+    expect(responseCases.length).toBeGreaterThanOrEqual(12);
+    let results = 0;
+    let errors = 0;
+    for (const c of responseCases) {
+      const { result, error } = await outcome(new PfrHttpProvider({ fetchFn: respondWith(c) }));
+      if (c.expected.result !== undefined) {
+        results++;
+        expect(error, c.name).toBeUndefined();
+        expect(result, c.name).toEqual(c.expected.result);
+      } else {
+        errors++;
+        const want = c.expected.error!;
+        expect(isFiscalProviderError(error), c.name).toBe(true);
+        expect(
+          {
+            retryable: error!.retryable,
+            errorCode: error!.errorCode,
+            httpStatus: error!.httpStatus,
+            message: error!.message,
+          },
+          c.name
+        ).toEqual(want);
+      }
+    }
+    // Both arms must have run, or a broken discriminator would leave one of them unchecked.
+    expect(results).toBeGreaterThanOrEqual(5);
+    expect(errors).toBeGreaterThanOrEqual(9);
+  });
+
+  it('a rejected fetch is NETWORK_ERROR and retryable', async () => {
+    const fetchFn = (async () => {
+      throw new Error('connect ECONNREFUSED 127.0.0.1:9000');
+    }) as unknown as typeof fetch;
+    const { error } = await outcome(new PfrHttpProvider({ fetchFn }));
+    expect(isFiscalProviderError(error)).toBe(true);
+    expect(error!.errorCode).toBe('NETWORK_ERROR');
+    expect(error!.retryable).toBe(true);
+    expect(error!.message).toBe('connect ECONNREFUSED 127.0.0.1:9000');
+
+    const nonError = (async () => {
+      throw 'boom';
+    }) as unknown as typeof fetch;
+    const second = await outcome(new PfrHttpProvider({ fetchFn: nonError }));
+    expect(second.error!.message).toBe('Unknown fiscal provider network error');
+    expect(second.error!.retryable).toBe(true);
+  });
+
+  it('aborts after timeoutMs and reports NETWORK_ERROR, retryable', async () => {
+    // This fetch never settles by itself; only the provider's abort signal can end it.
+    const fetchFn = ((_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init.signal!.addEventListener('abort', () => reject(new Error('The operation was aborted')));
+      })) as unknown as typeof fetch;
+    const started = Date.now();
+    const { error } = await outcome(new PfrHttpProvider({ timeoutMs: 20, fetchFn }));
+    expect(error!.errorCode).toBe('NETWORK_ERROR');
+    expect(error!.retryable).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it('refuses an endpoint without baseUrl or apiKey before any fetch', async () => {
+    const cases = [
+      { baseUrl: null, apiKey: endpoint.apiKey },
+      { baseUrl: endpoint.baseUrl, apiKey: undefined },
+    ];
+    for (const ep of cases) {
+      let called = 0;
+      const fetchFn = (async () => {
+        called++;
+        return new Response('{}');
+      }) as unknown as typeof fetch;
+      const { error } = await outcome(new PfrHttpProvider({ fetchFn }), ep);
+      expect(called).toBe(0);
+      expect(isFiscalProviderError(error)).toBe(true);
+      expect(error!.retryable).toBe(false);
+      expect(error!.errorCode).toBe('PROFILE_INCOMPLETE');
+      expect(error!.message).toBe('PFR endpoint is missing baseUrl or apiKey');
+    }
+  });
+
+  it('never puts the api key in an error message or a result', async () => {
+    const outcomes: unknown[] = [];
+    const record = ({ result, error }: Awaited<ReturnType<typeof outcome>>) =>
+      // JSON.stringify drops an Error's message, so it is added by hand.
+      outcomes.push(error ? { ...error, message: error.message } : result);
+
+    for (const c of responseCases) {
+      record(await outcome(new PfrHttpProvider({ fetchFn: respondWith(c) })));
+    }
+    const failing = (async () => {
+      throw new Error('connection refused');
+    }) as unknown as typeof fetch;
+    record(await outcome(new PfrHttpProvider({ fetchFn: failing })));
+    // The profile-incomplete errors are the likeliest place to echo the endpoint back.
+    record(await outcome(new PfrHttpProvider(), { baseUrl: null, apiKey: endpoint.apiKey }));
+    record(await outcome(new PfrHttpProvider(), { baseUrl: '', apiKey: endpoint.apiKey }));
+
+    expect(outcomes.length).toBe(responseCases.length + 3);
+    for (const o of outcomes) {
+      expect(JSON.stringify(o)).not.toContain(endpoint.apiKey);
+    }
+  });
+
+  it('never returns the journal', async () => {
+    const c = responseCases.find((r) => r.name === 'ok-with-journal-dropped')!;
+    expect(c.body).toContain('journal');
+    const { result } = await outcome(new PfrHttpProvider({ fetchFn: respondWith(c) }));
+    expect(Object.keys(result!).sort()).toEqual([
+      'invoiceImageBase64',
+      'invoiceNumber',
+      'qrCodeBase64',
+      'sdcDateTime',
+      'signature',
+      'taxItems',
+      'totalAmount',
+      'verificationUrl',
+    ]);
+  });
+
+  it('reads no environment variable', () => {
+    const dir = resolve(process.cwd(), 'src');
+    const files = (readdirSync(dir, { recursive: true }) as string[])
+      .map((f) => f.replaceAll('\\', '/'))
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+    expect(files.length).toBeGreaterThanOrEqual(10);
+    expect(files).toContain('pfr/http-provider.ts');
+    // The tests may read FISCAL_POS_ROOT; the shipped sources may not read anything.
+    const reads = /process\s*(?:\.\s*env|\[\s*['"`]env)/;
+    const offenders = files.filter((f) => reads.test(readFileSync(resolve(dir, f), 'utf8')));
+    expect(offenders).toEqual([]);
+  });
+});

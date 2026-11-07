@@ -1,2 +1,2 @@
-// Placeholder so the ./pfr entry builds; Task 4 adds PfrHttpProvider.
-export {};
+export { PfrHttpProvider } from './http-provider.js';
+export type { FetchLike, PfrHttpProviderOptions } from './http-provider.js';
