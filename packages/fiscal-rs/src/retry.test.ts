@@ -13,6 +13,8 @@ describe('retryDecision', () => {
     const cases = loadVectors().retry as unknown as RetryCase[];
     expect(cases.length).toBeGreaterThanOrEqual(3);
     for (const c of cases) {
+      // A case with no steps would pass while checking nothing.
+      expect(c.steps.length, `${c.name} has steps`).toBeGreaterThan(0);
       c.steps.forEach((step, i) => {
         // The attempt count is the number of attempts made so far, so step i is attempt i + 1.
         expect(retryDecision(i + 1, step.retryable, c.policy), `${c.name} attempt ${i + 1}`).toEqual(
