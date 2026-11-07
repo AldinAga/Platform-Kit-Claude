@@ -178,6 +178,47 @@ describe('PfrHttpProvider', () => {
     }
   });
 
+  it('keeps a numeric errorCode from the device a number', async () => {
+    const c = responseCases.find((r) => r.name === 'error-422-numeric-code')!;
+    const { error } = await outcome(new PfrHttpProvider({ fetchFn: respondWith(c) }));
+    expect(error!.errorCode).toBe(2100);
+    expect(typeof error!.errorCode).toBe('number');
+  });
+
+  // Kept until 0.1.1 (SPEC sections 6 and 11): the success branch reads payload.taxItems without
+  // a guard, so a 2xx body of `null` escapes as a plain TypeError. Callers wrap any non-provider
+  // error as retryable. When 0.1.1 fixes this, flip this test together with a new vector.
+  it('rejects a 2xx with body null with a TypeError, not a FiscalProviderError', async () => {
+    const fetchFn = (async () => new Response('null', { status: 200 })) as unknown as typeof fetch;
+    const { error } = await outcome(new PfrHttpProvider({ fetchFn }));
+    expect(error).toBeInstanceOf(TypeError);
+    expect(isFiscalProviderError(error)).toBe(false);
+  });
+
+  it('sends buyerId only when it is not empty', async () => {
+    const bodyFor = async (buyerId: string | undefined) => {
+      let sent = '';
+      const fetchFn = (async (_url: string, init: RequestInit) => {
+        sent = init.body as string;
+        return new Response(JSON.stringify({ invoiceNumber: 'X' }), { status: 200 });
+      }) as unknown as typeof fetch;
+      await new PfrHttpProvider({ fetchFn }).issueInvoice(realEndpoint, { ...sampleRequest, buyerId });
+      return JSON.parse(sent).invoiceRequest as Record<string, unknown>;
+    };
+    expect('buyerId' in (await bodyFor(''))).toBe(false);
+    expect('buyerId' in (await bodyFor(undefined))).toBe(false);
+    const withBuyer = await bodyFor('RS123');
+    expect(withBuyer.buyerId).toBe('RS123');
+    // Position on the wire: after the referent fields and before payment.
+    expect(Object.keys(withBuyer)).toEqual([
+      'invoiceType',
+      'transactionType',
+      'buyerId',
+      'payment',
+      'items',
+    ]);
+  });
+
   it('never returns the journal', async () => {
     const c = responseCases.find((r) => r.name === 'ok-with-journal-dropped')!;
     expect(c.body).toContain('journal');

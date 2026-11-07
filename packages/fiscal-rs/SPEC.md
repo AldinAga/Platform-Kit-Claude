@@ -117,7 +117,7 @@ cannot be retried faithfully, and the caller MUST fail that document instead of 
 - Each payment becomes `{ amount, paymentType }` with the amount converted.
 - `referentDocumentNumber` is the header value, with `null` turned into absent.
 - `cashier` and `referentDocumentDT` come from the payload.
-- `buyerId` is never set (section 10).
+- `buyerId` is never set (section 11).
 
 There is no fallback item or payment type. A missing payload is an error for the caller.
 
@@ -161,7 +161,7 @@ Notes:
 
 - `PROFILE_INCOMPLETE` is thrown before any request, so nothing is sent.
 - `errorCode` is whatever the body holds. A numeric `errorCode` stays a number (the vectors have
-  `2100`), although the type says `string`.
+  `2100`), so the type is `string | number`. A caller that needs a string MUST convert it.
 - Apart from 204, every status below 500 is terminal, including 408 and 429.
 - The API key goes only into the `Authorization` header. It never appears in a message or a
   result of this package.
@@ -190,7 +190,9 @@ for a repeated `RequestId` instead of issuing twice.
 ## 8. RequestId
 
 `newRequestId()` returns 32 lower-case hex characters: a UUID from `globalThis.crypto` with the
-dashes removed. `isRequestId(s)` is true for exactly `/^[0-9a-f]{32}$/` (upper case fails).
+dashes removed. It calls `crypto.randomUUID`, which a browser provides only in a secure context
+(HTTPS or localhost). Over plain HTTP, `newRequestId()` throws a `TypeError`. Importing the root
+entry is safe either way. `isRequestId(s)` is true for exactly `/^[0-9a-f]{32}$/` (upper case fails).
 The provider sends `request.requestId` as given and does not call `isRequestId`.
 
 ## 9. Entries and browser safety
@@ -204,7 +206,7 @@ on disk the walk does not reach, and on any import of `./pfr` or `./mock`.
 | --- | --- | --- |
 | `@platform/fiscal-rs` | browser and Node | the wire types, `INVOICE_TYPES`, `TRANSACTION_TYPES`, `PAYMENT_TYPES`, `FISCAL_COMPLIANCE_MODES`, `DEFAULT_COMPLIANCE_MODE`, `FISCAL_DOCUMENT_STATUSES`, `PfrEndpoint`, `FiscalProvider`, `FiscalProviderError`, `isFiscalProviderError`, `minorToPfrAmount`, the payload codec and `buildInvoiceRequest` (sections 3-4), `checkInvoiceInput`, `requiresReferentDocument`, `isOncePerOrder` (section 5), `retryDecision`, `DEFAULT_RETRY_POLICY` (section 7), `newRequestId`, `isRequestId` (section 8) |
 | `@platform/fiscal-rs/pfr` | Node and other server runtimes only | `PfrHttpProvider`, `FetchLike`, `PfrHttpProviderOptions` |
-| `@platform/fiscal-rs/mock` | Node only | `MockFiscalProvider`, which needs `node:crypto` and `Buffer` |
+| `@platform/fiscal-rs/mock` | Node only | `MockFiscalProvider`, which needs the `crypto` builtin and `Buffer`. The source imports `node:crypto`; the build strips the prefix, so `dist` imports bare `crypto` |
 | `@platform/fiscal-rs/vectors/pfr-v1.json` | anywhere | the recorded vectors (section 10) |
 
 `./pfr` imports no builtin, but it holds the PFR API key and a browser MUST NOT call a PFR

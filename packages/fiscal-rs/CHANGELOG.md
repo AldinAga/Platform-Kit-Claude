@@ -6,7 +6,8 @@
   fiscalization, moved without a change in behaviour. See SPEC sections 1 to 11.
 - Not production-certified. The code has never run against a Poreska uprava sandbox or a
   certified L-PFR/V-PFR device. SPEC section 1 quotes the POS design document.
-- Root entry (browser-safe): the wire types and constants, `FiscalProviderError` with a brand
+- Root entry (browser-safe): the wire types and constants, `FiscalProviderError` (its `errorCode`
+  is `string | number`, because a device may send a number) with a brand
   and `isFiscalProviderError` (use it, not `instanceof`, across CommonJS entries),
   `minorToPfrAmount`, `buildInvoiceRequest`, the stored-payload codec
   (`serializeIssuePayload`, `parseIssuePayload`), `checkInvoiceInput`, `retryDecision` with

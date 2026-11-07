@@ -14,7 +14,7 @@ export class FiscalProviderError extends Error {
   constructor(
     message: string,
     public readonly retryable: boolean,
-    public readonly errorCode?: string,
+    public readonly errorCode?: string | number,
     public readonly httpStatus?: number,
   ) {
     super(message);
