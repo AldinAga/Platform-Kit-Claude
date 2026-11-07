@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { dirname, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -10,8 +10,8 @@ const BROWSER_ENTRIES = ['src/index.ts'];
 // The floor: files the walk from the root entry must reach. An empty or truncated walk fails here
 // instead of passing "no violations" on nothing.
 const REACHED_NOW = ['src/index.ts', 'src/types.ts', 'src/errors.ts'];
-// TODO(Task 3): append src/amounts.ts, src/issue-payload.ts, src/request.ts, src/rules.ts,
-// src/retry.ts and src/request-id.ts to REACHED_NOW as those modules are created and exported.
+// Task 3's modules (amounts, issue-payload, request, rules, retry, request-id) are enforced by the
+// equality test below; the plan's reach list names them as well.
 
 const SPECIFIER = [
   /\b(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g, // import x from '...', export * from '...'
@@ -69,6 +69,18 @@ describe('browser-safe entries reach no Node builtin', () => {
     expect(files).toEqual(expect.arrayContaining(REACHED_NOW));
     // The root entry must not pull in the PFR provider (it holds the API key) or the Node-only mock.
     expect(files.filter((f) => f.startsWith('src/pfr/') || f.startsWith('src/mock/'))).toEqual([]);
+  });
+
+  it('reaches exactly the browser-safe modules on disk', () => {
+    // Every non-test .ts file outside pfr/ and mock/ must be reachable from the root entry, so a
+    // module that index.ts forgets to export (or a stray file) fails here instead of going unscanned.
+    const onDisk = (readdirSync(resolve(root, 'src'), { recursive: true }) as string[])
+      .map((f) => `src/${f.replaceAll('\\', '/')}`)
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+      .filter((f) => !f.startsWith('src/pfr/') && !f.startsWith('src/mock/'))
+      .sort();
+    expect(onDisk.length).toBeGreaterThanOrEqual(REACHED_NOW.length);
+    expect([...result.seen].map(rel).sort()).toEqual(onDisk);
   });
 
   it('finds no node: or bare builtin import', () => {

@@ -7,6 +7,9 @@ const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf
   types: string;
   main: string;
   sideEffects: unknown;
+  type: string;
+  dependencies?: Record<string, string>;
+  engines: { node: string };
   exports: Record<string, { import: Cond; require: Cond } | string>;
   typesVersions: Record<string, Record<string, string[]>>;
 };
@@ -53,6 +56,13 @@ describe('package entry points', () => {
     const key = './vectors/pfr-v1.json';
     expect(pkg.exports[key]).toBe('./vectors/pfr-v1.json');
     expect(existsSync(resolve(process.cwd(), pkg.exports[key] as string))).toBe(true);
+  });
+
+  it('ships no runtime dependencies and targets ES modules on Node 20', () => {
+    // The scanner flags builtins only; this is what keeps a third-party import out of the package.
+    expect(pkg.dependencies ?? {}).toEqual({});
+    expect(pkg.type).toBe('module');
+    expect(pkg.engines.node).toBe('>=20');
   });
 
   it('declares itself free of side effects', () => {
