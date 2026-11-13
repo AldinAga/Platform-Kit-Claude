@@ -1,12 +1,22 @@
 # platform-kit
 
-Shared SDK for the multi-product licensing platform. A pnpm workspace with two
+Shared SDK for the multi-product licensing platform. A pnpm workspace with four
 packages:
 
-- `@platform/licensing`: licence and key-set signing and verification. The
+- `@platform/licensing`: licence and key-set signing and verification, plus the
+  installation request-signing scheme (`signRequest`, `verifyRequestSignature`). The
   contract is `packages/licensing/SPEC.md`, with conformance vectors in
   `packages/licensing/vectors/`.
 - `@platform/money`: integer minor-unit money arithmetic and formatting.
+- `@platform/onboarding`: device pairing codes, grants and credentials, and the first-run
+  step contract. The contract is `packages/onboarding/SPEC.md`.
+- `@platform/fiscal-rs`: Serbian PFR/ESIR fiscal invoicing. It builds the invoice request,
+  checks the input, talks to the PFR device over its local HTTP JSON API, maps the answer and
+  decides retries; a mock provider is included. It was extracted from the POS gateway without
+  a change in behaviour, and its vectors are the proof. The contract is
+  `packages/fiscal-rs/SPEC.md`. **It is not production-certified.** It has never run against a
+  Poreska uprava sandbox or a certified L-PFR/V-PFR device, and going live needs that
+  certification, a business fiscalization registration and a real API key for the device.
 
 `@platform/licensing` is **Node-only** (Node 20 or later): it uses `node:crypto`
 and `Buffer`, so it cannot run in a browser or a bundler's browser build.
