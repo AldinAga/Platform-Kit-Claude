@@ -6,7 +6,7 @@ Changed (behaviour):
 
 - A base URL ending in `/` no longer gives `//api/invoices`: trailing slashes are removed. A base
   URL of only slashes counts as missing (`PROFILE_INCOMPLETE`, nothing is sent).
-- A 2xx answer without a non-empty string `invoiceNumber` is no longer returned as a success. It
+- A 2xx answer without a non-blank string `invoiceNumber` is no longer returned as a success. It
   throws a non-retryable `FiscalProviderError` with `errorCode` `INVALID_RESPONSE_BODY` and
   `httpStatus` set to the 2xx status. The device may have signed, so the caller must not resend
   blindly.

@@ -143,7 +143,7 @@ export class PfrHttpProvider implements FiscalProvider {
       typeof payload !== 'object' ||
       payload === null ||
       typeof payload.invoiceNumber !== 'string' ||
-      payload.invoiceNumber.length === 0
+      payload.invoiceNumber.trim().length === 0
     ) {
       throw new FiscalProviderError(
         'PFR answered 2xx without an invoice number',

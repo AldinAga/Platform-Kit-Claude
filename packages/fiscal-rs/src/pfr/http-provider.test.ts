@@ -185,7 +185,7 @@ describe('PfrHttpProvider', () => {
     expect(typeof error!.errorCode).toBe('number');
   });
 
-  // 0.1.1 (SPEC sections 6 and 11): a 2xx answer counts as a success only when it carries an
+  // 0.1.1 (SPEC section 6): a 2xx answer counts as a success only when it carries an
   // invoice number. Retrying would be unsafe -- the device may have signed -- so it is terminal.
   const expectInvalidBody = (error: FiscalProviderError | undefined, status: number) => {
     expect(isFiscalProviderError(error)).toBe(true);
@@ -196,7 +196,7 @@ describe('PfrHttpProvider', () => {
 
   it('rejects a 2xx without an invoice number as a non-retryable INVALID_RESPONSE_BODY', async () => {
     for (const status of [200, 201]) {
-      for (const body of ['{}', '{"invoiceNumber":""}']) {
+      for (const body of ['{}', '{"invoiceNumber":""}', '{"invoiceNumber":"  "}', '{"invoiceNumber":123}']) {
         const fetchFn = (async () => new Response(body, { status })) as unknown as typeof fetch;
         const { result, error } = await outcome(new PfrHttpProvider({ fetchFn }));
         expect(result, `${status} ${body}`).toBeUndefined();
@@ -221,7 +221,13 @@ describe('PfrHttpProvider', () => {
   });
 
   it('strips a trailing slash from baseUrl', async () => {
-    for (const baseUrl of ['http://127.0.0.1:9000/', 'http://127.0.0.1:9000//']) {
+    const cases: [string, string][] = [
+      ['http://127.0.0.1:9000/', 'http://127.0.0.1:9000/api/invoices'],
+      ['http://127.0.0.1:9000//', 'http://127.0.0.1:9000/api/invoices'],
+      // A path in the base URL is kept; only the trailing slashes go.
+      ['http://127.0.0.1:9000/pfr/', 'http://127.0.0.1:9000/pfr/api/invoices'],
+    ];
+    for (const [baseUrl, want] of cases) {
       const urls: string[] = [];
       const fetchFn = (async (url: string) => {
         urls.push(url);
@@ -231,7 +237,7 @@ describe('PfrHttpProvider', () => {
         { baseUrl, apiKey: endpoint.apiKey },
         sampleRequest
       );
-      expect(urls, baseUrl).toEqual(['http://127.0.0.1:9000/api/invoices']);
+      expect(urls, baseUrl).toEqual([want]);
     }
   });
 

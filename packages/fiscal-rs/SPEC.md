@@ -70,7 +70,7 @@ Image precedence uses `??`. The PNG wins when both are present. The HTML string 
 is in the field named `...Base64`. The `journal` field is never returned: it MUST NOT be
 printed. The only content allowed as the customer's fiscal receipt is `invoiceImageBase64`.
 
-A success body must be an object with a non-empty string `invoiceNumber` (section 6). Any other
+A success body must be an object with a non-blank string `invoiceNumber` (section 6). Any other
 field the device omits comes back as `undefined`.
 
 The timeout (`timeoutMs`, default 15000) aborts the `fetch` through an `AbortController`. It is
@@ -150,12 +150,12 @@ Every failure of `issueInvoice` is a `FiscalProviderError` with `message`, `retr
 
 | Situation | `retryable` | `errorCode` | `httpStatus` | `message` |
 | --- | --- | --- | --- | --- |
-| `baseUrl` or `apiKey` is null, undefined or empty | false | `PROFILE_INCOMPLETE` | none | `PFR endpoint is missing baseUrl or apiKey` |
+| `baseUrl` (after trailing slashes are removed) or `apiKey` is null, undefined or empty | false | `PROFILE_INCOMPLETE` | none | `PFR endpoint is missing baseUrl or apiKey` |
 | `fetch` rejects (refused, reset, timeout) | true | `NETWORK_ERROR` | none | the error's message, or `Unknown fiscal provider network error` |
 | HTTP 204 | true | `EMPTY_RESPONSE` | 204 | `PFR returned 204 No Content for invoice issuance` |
 | Body is not JSON | status >= 500 | `INVALID_RESPONSE_BODY` | the status | `PFR response was not valid JSON` |
 | Status outside 2xx, JSON body | status >= 500 | the body's `errorCode`, else the status as a string | the status | the body's `messages` if it is a string, else `PFR returned HTTP <status>` |
-| Status 2xx, body is not a JSON object (`null`, `5`, `[]`, `"x"`) or has no non-empty string `invoiceNumber` | false | `INVALID_RESPONSE_BODY` | the status | `PFR answered 2xx without an invoice number` |
+| Status 2xx, body is not a JSON object (`null`, `5`, `[]`, `"x"`) or has no non-blank string `invoiceNumber` | false | `INVALID_RESPONSE_BODY` | the status | `PFR answered 2xx without an invoice number` |
 
 Notes:
 
