@@ -43,8 +43,10 @@ export class PfrHttpProvider implements FiscalProvider {
     // the NAME of an environment variable in its database) and hands it in. The key goes into
     // the Authorization header and nowhere else -- never into a message or a result.
     const apiKey = endpoint.apiKey;
+    // A trailing slash would give //api/invoices; a bare / strips to empty and counts as missing.
+    const baseUrl = endpoint.baseUrl?.replace(/\/+$/, '');
 
-    if (!endpoint.baseUrl || !apiKey) {
+    if (!baseUrl || !apiKey) {
       throw new FiscalProviderError(
         'PFR endpoint is missing baseUrl or apiKey',
         false,
@@ -78,7 +80,7 @@ export class PfrHttpProvider implements FiscalProvider {
 
     let response: Response;
     try {
-      response = await this.fetchFn(`${endpoint.baseUrl}/api/invoices`, {
+      response = await this.fetchFn(`${baseUrl}/api/invoices`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -131,6 +133,22 @@ export class PfrHttpProvider implements FiscalProvider {
         message,
         retryable,
         payload?.errorCode ?? String(response.status),
+        response.status
+      );
+    }
+
+    // A 2xx without an invoice number is not a success. The device may have signed, so a blind
+    // retry is unsafe: terminal, and a later supervisor retry reuses the same RequestId.
+    if (
+      typeof payload !== 'object' ||
+      payload === null ||
+      typeof payload.invoiceNumber !== 'string' ||
+      payload.invoiceNumber.trim().length === 0
+    ) {
+      throw new FiscalProviderError(
+        'PFR answered 2xx without an invoice number',
+        false,
+        'INVALID_RESPONSE_BODY',
         response.status
       );
     }

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.1
+
+Changed (behaviour):
+
+- A base URL ending in `/` no longer gives `//api/invoices`: trailing slashes are removed. A base
+  URL of only slashes counts as missing (`PROFILE_INCOMPLETE`, nothing is sent).
+- A 2xx answer without a non-blank string `invoiceNumber` is no longer returned as a success. It
+  throws a non-retryable `FiscalProviderError` with `errorCode` `INVALID_RESPONSE_BODY` and
+  `httpStatus` set to the 2xx status. The device may have signed, so the caller must not resend
+  blindly.
+- A 2xx body that is not a JSON object (`null`, `5`, `[]`, a string) takes the same path. A body
+  of `null` used to escape as a plain `TypeError`.
+
+Other:
+
+- `CHANGELOG.md` is now shipped in the package `files`.
+- `vectors/pfr-v1.json` is unchanged (SHA-256 `58a2710c…6650`): none of its entries exercises these
+  paths.
+
 ## 0.1.0
 
 - First release. The product-independent part of the POS gateway's Serbian PFR/ESIR

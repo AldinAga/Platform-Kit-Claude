@@ -185,14 +185,76 @@ describe('PfrHttpProvider', () => {
     expect(typeof error!.errorCode).toBe('number');
   });
 
-  // Kept until 0.1.1 (SPEC sections 6 and 11): the success branch reads payload.taxItems without
-  // a guard, so a 2xx body of `null` escapes as a plain TypeError. Callers wrap any non-provider
-  // error as retryable. When 0.1.1 fixes this, flip this test together with a new vector.
-  it('rejects a 2xx with body null with a TypeError, not a FiscalProviderError', async () => {
+  // 0.1.1 (SPEC section 6): a 2xx answer counts as a success only when it carries an
+  // invoice number. Retrying would be unsafe -- the device may have signed -- so it is terminal.
+  const expectInvalidBody = (error: FiscalProviderError | undefined, status: number) => {
+    expect(isFiscalProviderError(error)).toBe(true);
+    expect(error!.retryable).toBe(false);
+    expect(error!.errorCode).toBe('INVALID_RESPONSE_BODY');
+    expect(error!.httpStatus).toBe(status);
+  };
+
+  it('rejects a 2xx without an invoice number as a non-retryable INVALID_RESPONSE_BODY', async () => {
+    for (const status of [200, 201]) {
+      for (const body of ['{}', '{"invoiceNumber":""}', '{"invoiceNumber":"  "}', '{"invoiceNumber":123}']) {
+        const fetchFn = (async () => new Response(body, { status })) as unknown as typeof fetch;
+        const { result, error } = await outcome(new PfrHttpProvider({ fetchFn }));
+        expect(result, `${status} ${body}`).toBeUndefined();
+        expectInvalidBody(error, status);
+      }
+    }
+  });
+
+  it('rejects a 2xx body that is not an object', async () => {
+    for (const body of ['5', '[]', '"x"']) {
+      const fetchFn = (async () => new Response(body, { status: 200 })) as unknown as typeof fetch;
+      const { result, error } = await outcome(new PfrHttpProvider({ fetchFn }));
+      expect(result, body).toBeUndefined();
+      expectInvalidBody(error, 200);
+    }
+  });
+
+  it('rejects a 2xx with body null as a non-retryable INVALID_RESPONSE_BODY', async () => {
     const fetchFn = (async () => new Response('null', { status: 200 })) as unknown as typeof fetch;
     const { error } = await outcome(new PfrHttpProvider({ fetchFn }));
-    expect(error).toBeInstanceOf(TypeError);
-    expect(isFiscalProviderError(error)).toBe(false);
+    expectInvalidBody(error, 200);
+  });
+
+  it('strips a trailing slash from baseUrl', async () => {
+    const cases: [string, string][] = [
+      ['http://127.0.0.1:9000/', 'http://127.0.0.1:9000/api/invoices'],
+      ['http://127.0.0.1:9000//', 'http://127.0.0.1:9000/api/invoices'],
+      // A path in the base URL is kept; only the trailing slashes go.
+      ['http://127.0.0.1:9000/pfr/', 'http://127.0.0.1:9000/pfr/api/invoices'],
+    ];
+    for (const [baseUrl, want] of cases) {
+      const urls: string[] = [];
+      const fetchFn = (async (url: string) => {
+        urls.push(url);
+        return new Response(JSON.stringify({ invoiceNumber: 'X' }), { status: 200 });
+      }) as unknown as typeof fetch;
+      await new PfrHttpProvider({ fetchFn }).issueInvoice(
+        { baseUrl, apiKey: endpoint.apiKey },
+        sampleRequest
+      );
+      expect(urls, baseUrl).toEqual([want]);
+    }
+  });
+
+  it('treats a baseUrl of only slashes as missing', async () => {
+    for (const baseUrl of ['/', '///']) {
+      let called = 0;
+      const fetchFn = (async () => {
+        called++;
+        return new Response('{}');
+      }) as unknown as typeof fetch;
+      const { error } = await outcome(new PfrHttpProvider({ fetchFn }), {
+        baseUrl,
+        apiKey: endpoint.apiKey,
+      });
+      expect(called, baseUrl).toBe(0);
+      expect(error!.errorCode, baseUrl).toBe('PROFILE_INCOMPLETE');
+    }
   });
 
   it('sends buyerId only when it is not empty', async () => {

@@ -7,8 +7,8 @@ implementation and `vectors/pfr-v1.json` win; report the discrepancy so the text
 Words in capitals (MUST, MUST NOT) are requirements.
 
 The package was extracted from the POS gateway (`apps/site-gateway/src/components/fiscal`).
-Version 0.1.0 keeps that behaviour exactly, including two known bugs (section 11). The vectors
-were recorded from the old POS code before the move and are the proof.
+Version 0.1.0 kept that behaviour exactly, including two known bugs that 0.1.1 fixes (see
+CHANGELOG). The vectors were recorded from the old POS code before the move and are the proof.
 
 ## 1. Scope and status
 
@@ -36,8 +36,8 @@ legally valid fiscal receipt before its own certification is done.
 
 `PfrHttpProvider.issueInvoice(endpoint, request)` sends one request:
 
-- Method and URL: `POST ${endpoint.baseUrl}/api/invoices`. The base URL is joined as is
-  (section 11 describes the trailing-slash case).
+- Method and URL: `POST ${baseUrl}/api/invoices`, where `baseUrl` is `endpoint.baseUrl` with trailing slashes
+  removed (since 0.1.1). A base URL of only slashes counts as missing (section 6).
 - Headers: `Authorization: Bearer <apiKey>`, `RequestId: <request.requestId>` and
   `Content-Type: application/json; charset=UTF-8`.
 - Body: `JSON.stringify({ invoiceRequest })`. `JSON.stringify` does not escape non-ASCII, so
@@ -70,8 +70,8 @@ Image precedence uses `??`. The PNG wins when both are present. The HTML string 
 is in the field named `...Base64`. The `journal` field is never returned: it MUST NOT be
 printed. The only content allowed as the customer's fiscal receipt is `invoiceImageBase64`.
 
-The provider does not validate a success body. A field the device omits comes back as
-`undefined` (section 11).
+A success body must be an object with a non-blank string `invoiceNumber` (section 6). Any other
+field the device omits comes back as `undefined`.
 
 The timeout (`timeoutMs`, default 15000) aborts the `fetch` through an `AbortController`. It is
 cleared as soon as `fetch` returns, so it covers the wait for the response headers and not the
@@ -146,16 +146,16 @@ code.
 ## 6. The error table
 
 Every failure of `issueInvoice` is a `FiscalProviderError` with `message`, `retryable`,
-`errorCode?` and `httpStatus?`, except the case in the last row.
+`errorCode?` and `httpStatus?`.
 
 | Situation | `retryable` | `errorCode` | `httpStatus` | `message` |
 | --- | --- | --- | --- | --- |
-| `baseUrl` or `apiKey` is null, undefined or empty | false | `PROFILE_INCOMPLETE` | none | `PFR endpoint is missing baseUrl or apiKey` |
+| `baseUrl` (after trailing slashes are removed) or `apiKey` is null, undefined or empty | false | `PROFILE_INCOMPLETE` | none | `PFR endpoint is missing baseUrl or apiKey` |
 | `fetch` rejects (refused, reset, timeout) | true | `NETWORK_ERROR` | none | the error's message, or `Unknown fiscal provider network error` |
 | HTTP 204 | true | `EMPTY_RESPONSE` | 204 | `PFR returned 204 No Content for invoice issuance` |
 | Body is not JSON | status >= 500 | `INVALID_RESPONSE_BODY` | the status | `PFR response was not valid JSON` |
 | Status outside 2xx, JSON body | status >= 500 | the body's `errorCode`, else the status as a string | the status | the body's `messages` if it is a string, else `PFR returned HTTP <status>` |
-| Status 2xx, body `null` | not a `FiscalProviderError` | | | a `TypeError` |
+| Status 2xx, body is not a JSON object (`null`, `5`, `[]`, `"x"`) or has no non-blank string `invoiceNumber` | false | `INVALID_RESPONSE_BODY` | the status | `PFR answered 2xx without an invoice number` |
 
 Notes:
 
@@ -269,21 +269,10 @@ Two things in the file need a reading rule:
 - The request vectors use the Latin `Đ` (U+0110) and `A` as tax labels. The recorded device
   responses use the Cyrillic `Ђ` (U+0402). The package passes a label through unchanged.
 
-## 11. Known behaviour kept until 0.1.1, and what is deliberately absent
+## 11. Known behaviour kept, and what is deliberately absent
 
-POS switches to this package without a change in behaviour, so the vectors pin the old code,
-bugs included. These are fixed in 0.1.1 together with new vectors.
-
-1. **Trailing slash.** The URL is `${baseUrl}/api/invoices`. A base URL ending in `/` gives
-   `http://host//api/invoices`. Until 0.1.1 the caller MUST strip a trailing slash.
-2. **A 2xx answer without an invoice number is a success.** The provider does not check the
-   body. A 200 with `{}` returns a result whose `invoiceNumber`, `verificationUrl`,
-   `qrCodeBase64`, `signature`, `sdcDateTime` and `totalAmount` are `undefined`, so a caller
-   records a succeeded document with no invoice number. A 2xx body that is JSON but not an
-   object (`5`, `[]`) behaves the same, and a body of `null` throws a `TypeError` (section 6).
-   Until 0.1.1 the caller SHOULD check `invoiceNumber` before it marks a document succeeded.
-3. **Latin tax labels.** POS keeps sending `Đ` and `A` (section 10). The Cyrillic labels wait
-   for a later release.
+1. **Latin tax labels.** POS keeps sending `Đ` and `A` (section 10). The Cyrillic labels wait
+   for certification.
 
 Deliberately absent from this package:
 

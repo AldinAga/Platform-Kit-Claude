@@ -10,7 +10,10 @@ import {
   TRANSACTION_TYPES,
 } from './types.js';
 
-// Independent oracle: the POS worktree that recorded the vectors. Set FISCAL_POS_ROOT to its root
+// Independent oracle: the POS source from before it adopted this package. Every current POS
+// checkout is post-adoption and fails the regexes below, so extract a snapshot to scratch:
+//   git archive 6048219 apps/site-gateway/src/components/fiscal | tar -x -C <scratch>
+// Set FISCAL_POS_ROOT to its root
 // (the folder holding apps/site-gateway) to run the cross-check; it is a visible skip otherwise.
 const POS_ROOT = process.env.FISCAL_POS_ROOT;
 const POS_FISCAL_DIR = 'apps/site-gateway/src/components/fiscal';
