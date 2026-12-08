@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.2
+
+Changed (behaviour):
+
+- Whitespace around the base URL is trimmed before trailing slashes are removed, so
+  `"  https://pfr.example/pfr/  "` gives `https://pfr.example/pfr/api/invoices`.
+- A base URL that is set but has no address left (nothing remains after removing every `/` and
+  whitespace character: `"/"`, `"  "`, `" // "`) throws a non-retryable `PROFILE_INCOMPLETE` before
+  any request, with its own message: `PFR endpoint baseUrl has no address; set it to the PFR device
+  URL`. It wins over a missing `apiKey`. A `null`, `undefined` or `""` base URL keeps the 0.1.1
+  message.
+
+Other:
+
+- SPEC sections 2 and 6 describe the new rules; one over-long line in section 2 is rewrapped.
+
 ## 0.1.1
 
 Changed (behaviour):

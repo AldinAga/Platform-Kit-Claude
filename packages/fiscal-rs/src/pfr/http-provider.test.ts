@@ -241,19 +241,51 @@ describe('PfrHttpProvider', () => {
     }
   });
 
-  it('treats a baseUrl of only slashes as missing', async () => {
-    for (const baseUrl of ['/', '///']) {
-      let called = 0;
-      const fetchFn = (async () => {
-        called++;
-        return new Response('{}');
-      }) as unknown as typeof fetch;
-      const { error } = await outcome(new PfrHttpProvider({ fetchFn }), {
-        baseUrl,
-        apiKey: endpoint.apiKey,
-      });
-      expect(called, baseUrl).toBe(0);
-      expect(error!.errorCode, baseUrl).toBe('PROFILE_INCOMPLETE');
+  it('trims a padded baseUrl before stripping slashes', async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify({ invoiceNumber: 'X' }), { status: 200 });
+    }) as unknown as typeof fetch;
+    for (const baseUrl of ['  https://pfr.example/pfr/  ', '\thttps://pfr.example/pfr\n']) {
+      await new PfrHttpProvider({ fetchFn }).issueInvoice(
+        { baseUrl, apiKey: endpoint.apiKey },
+        sampleRequest
+      );
+    }
+    expect(urls).toEqual([
+      'https://pfr.example/pfr/api/invoices',
+      'https://pfr.example/pfr/api/invoices',
+    ]);
+  });
+
+  it('rejects a baseUrl with no address with its own message, even without an apiKey', async () => {
+    for (const baseUrl of ['/', '///', '  ', ' // ', '/ /', '/\t/']) {
+      for (const apiKey of [endpoint.apiKey, undefined]) {
+        let called = 0;
+        const fetchFn = (async () => {
+          called++;
+          return new Response('{}');
+        }) as unknown as typeof fetch;
+        const { error } = await outcome(new PfrHttpProvider({ fetchFn }), { baseUrl, apiKey });
+        const label = JSON.stringify(baseUrl);
+        expect(called, label).toBe(0);
+        expect(isFiscalProviderError(error), label).toBe(true);
+        expect(error!.message, label).toBe(
+          'PFR endpoint baseUrl has no address; set it to the PFR device URL'
+        );
+        expect(error!.retryable, label).toBe(false);
+        expect(error!.errorCode, label).toBe('PROFILE_INCOMPLETE');
+        expect(error!.httpStatus, label).toBeUndefined();
+      }
+    }
+  });
+
+  it('keeps the legacy message for an unset baseUrl', async () => {
+    // undefined is not in the type but arrives at runtime from untyped callers.
+    for (const baseUrl of [null, '', undefined as unknown as null]) {
+      const { error } = await outcome(new PfrHttpProvider(), { baseUrl, apiKey: endpoint.apiKey });
+      expect(error!.message, String(baseUrl)).toBe('PFR endpoint is missing baseUrl or apiKey');
     }
   });
 
