@@ -18,6 +18,13 @@ packages:
   Poreska uprava sandbox or a certified L-PFR/V-PFR device, and going live needs that
   certification, a business fiscalization registration and a real API key for the device.
 
+| Package | Version | Entry points | Contract doc |
+| --- | --- | --- | --- |
+| `@platform/licensing` | 0.3.0 | `.` | `packages/licensing/SPEC.md` |
+| `@platform/money` | 0.2.1 | `.` | none |
+| `@platform/onboarding` | 0.1.0 | `.`, `./pairing`, `./pairing/node`, `./pairing/conformance`, `./steps`, `./steps/conformance` | `packages/onboarding/SPEC.md` |
+| `@platform/fiscal-rs` | 0.1.1 | `.`, `./pfr`, `./mock`, `./vectors/pfr-v1.json` | `packages/fiscal-rs/SPEC.md` |
+
 `@platform/licensing` is **Node-only** (Node 20 or later): it uses `node:crypto`
 and `Buffer`, so it cannot run in a browser or a bundler's browser build.
 `@platform/money` uses no Node APIs but is only tested on Node.
