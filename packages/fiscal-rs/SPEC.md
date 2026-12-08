@@ -36,8 +36,11 @@ legally valid fiscal receipt before its own certification is done.
 
 `PfrHttpProvider.issueInvoice(endpoint, request)` sends one request:
 
-- Method and URL: `POST ${baseUrl}/api/invoices`, where `baseUrl` is `endpoint.baseUrl` with trailing slashes
-  removed (since 0.1.1). A base URL of only slashes counts as missing (section 6).
+- Method and URL: `POST ${baseUrl}/api/invoices`, where `baseUrl` is `endpoint.baseUrl` with
+  surrounding whitespace trimmed (since 0.1.2) and then trailing slashes removed (since 0.1.1). A
+  base URL that is set but has no address left, meaning nothing remains after removing every `/`
+  and every whitespace character (`"/"`, `"  "`, `" // "`), is refused with its own message
+  (section 6).
 - Headers: `Authorization: Bearer <apiKey>`, `RequestId: <request.requestId>` and
   `Content-Type: application/json; charset=UTF-8`.
 - Body: `JSON.stringify({ invoiceRequest })`. `JSON.stringify` does not escape non-ASCII, so
@@ -150,7 +153,8 @@ Every failure of `issueInvoice` is a `FiscalProviderError` with `message`, `retr
 
 | Situation | `retryable` | `errorCode` | `httpStatus` | `message` |
 | --- | --- | --- | --- | --- |
-| `baseUrl` (after trailing slashes are removed) or `apiKey` is null, undefined or empty | false | `PROFILE_INCOMPLETE` | none | `PFR endpoint is missing baseUrl or apiKey` |
+| `baseUrl` is set but nothing remains after removing every `/` and whitespace character; checked before `apiKey` (since 0.1.2) | false | `PROFILE_INCOMPLETE` | none | `PFR endpoint baseUrl has no address; set it to the PFR device URL` |
+| `baseUrl` is null, undefined or empty, or `apiKey` is null, undefined or empty | false | `PROFILE_INCOMPLETE` | none | `PFR endpoint is missing baseUrl or apiKey` |
 | `fetch` rejects (refused, reset, timeout) | true | `NETWORK_ERROR` | none | the error's message, or `Unknown fiscal provider network error` |
 | HTTP 204 | true | `EMPTY_RESPONSE` | 204 | `PFR returned 204 No Content for invoice issuance` |
 | Body is not JSON | status >= 500 | `INVALID_RESPONSE_BODY` | the status | `PFR response was not valid JSON` |

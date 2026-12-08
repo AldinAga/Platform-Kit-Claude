@@ -43,8 +43,19 @@ export class PfrHttpProvider implements FiscalProvider {
     // the NAME of an environment variable in its database) and hands it in. The key goes into
     // the Authorization header and nowhere else -- never into a message or a result.
     const apiKey = endpoint.apiKey;
-    // A trailing slash would give //api/invoices; a bare / strips to empty and counts as missing.
-    const baseUrl = endpoint.baseUrl?.replace(/\/+$/, '');
+    // Trim padding first, then drop trailing slashes (they would give //api/invoices).
+    const baseUrl = endpoint.baseUrl?.trim().replace(/\/+$/, '');
+
+    // A set baseUrl with no address left ("/", "  ", "/ /") is a mistyped setting, not an unset one.
+    // It gets its own message, and wins over a missing apiKey, so the person reading the failure
+    // reason knows which field to fix. The message never echoes the value.
+    if (endpoint.baseUrl && !endpoint.baseUrl.replace(/[/\s]/g, '')) {
+      throw new FiscalProviderError(
+        'PFR endpoint baseUrl has no address; set it to the PFR device URL',
+        false,
+        'PROFILE_INCOMPLETE'
+      );
+    }
 
     if (!baseUrl || !apiKey) {
       throw new FiscalProviderError(
