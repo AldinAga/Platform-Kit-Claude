@@ -1,11 +1,7 @@
-# CI for Platform Kit, run on the owner's NAS self-hosted runner
-# (labels: self-hosted, nas). The runner container mounts the Verdaccio
-# .npmrc as ~/.npmrc, so installs resolve through the LAN registry with no token
-# in this repo (the repo's own .npmrc is gitignored and points at localhost,
-# which is why it is absent from the checkout).
-#
-# Publishing to Verdaccio is deliberately NOT part of CI: it needs the registry
-# write token and must stay a manual, owner-run step.
+# CI for Platform Kit, run on GitHub-hosted runners only (owner's standing rule: never
+# self-hosted or NAS). Every dependency comes from the public npm registry via the
+# lockfile. Publishing to Verdaccio is deliberately NOT part of CI: it needs the registry
+# write token and stays a manual, owner-run step.
 name: CI
 
 on:
@@ -27,7 +23,7 @@ env:
 jobs:
   test:
     name: Build, typecheck and tests
-    runs-on: [self-hosted, nas]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

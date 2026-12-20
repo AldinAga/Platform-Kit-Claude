@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Added `@platform/licensing/contract`: `runLicenseContract({ describe, it })`, one contract test for
+  signed licence, key-chain signature check, modules and limits, expiry, grace, hard lock, key rotation
+  and key revocation. Products run it against their installed version. Nothing in the licence format changed.
+- Added README with the decision not to add an `issuer` claim.
+
 ## 0.3.0
 
 - Added request signing: `canonicalRequest`, `signRequest`, `verifyRequestSignature`
