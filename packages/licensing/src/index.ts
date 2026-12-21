@@ -61,3 +61,5 @@ export type {
 } from './license-check.js';
 export { createAccessResolver } from './resolver.js';
 export type { AccessRequest, AccessReason, AccessDecision } from './resolver.js';
+export { MAX_KEY_PAGES, parseKeySetsResponse, walkKeyChain, checkLicense } from './hosted-check.js';
+export type { KeyChainStop, KeyChainResult, LicenseCheckOutcome, CheckLicenseInput } from './hosted-check.js';
