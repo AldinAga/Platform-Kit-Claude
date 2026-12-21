@@ -1,0 +1,190 @@
+import { describe, expect, it } from 'vitest';
+import {
+  checkLicense,
+  generateSigningKeyPair,
+  MAX_KEY_PAGES,
+  parseKeySetsResponse,
+  signKeySet,
+  signLicenseCheck,
+  walkKeyChain,
+  type KeySet,
+  type LicenseCheckPayload,
+  type SignedKeySet,
+} from './index.js';
+
+const now = new Date('2026-12-21T10:01:00.000Z');
+const ISSUED = '2026-12-21T10:00:00.000Z';
+const EXPIRES = '2026-12-21T10:10:00.000Z';
+
+const k1 = generateSigningKeyPair();
+const k2 = generateSigningKeyPair();
+const k3 = generateSigningKeyPair();
+const s1 = { keyId: 'k1', privateKeyPem: k1.privateKeyPem };
+const s2 = { keyId: 'k2', privateKeyPem: k2.privateKeyPem };
+const root: KeySet = {
+  issued_at: '2026-01-01T00:00:00Z',
+  keys: [{ key_id: 'k1', public_key: k1.publicKey, active_from: '2026-01-01T00:00:00Z', active_until: null }],
+};
+const entry = (id: string, pub: string, from: string, until: string | null) => ({ key_id: id, public_key: pub, active_from: from, active_until: until });
+// root -> set2 (k1 retired, k2 open) -> set3 (k2 open, k3 open)
+const set2 = signKeySet({ type: 'keyset', issued_at: '2026-12-01T00:00:00Z', keys: [entry('k1', k1.publicKey, '2026-01-01T00:00:00Z', '2026-12-15T00:00:00Z'), entry('k2', k2.publicKey, '2026-12-01T00:00:00Z', null)] }, s1);
+const set3 = signKeySet({ type: 'keyset', issued_at: '2026-12-10T00:00:00Z', keys: [entry('k2', k2.publicKey, '2026-12-01T00:00:00Z', null), entry('k3', k3.publicKey, '2026-12-10T00:00:00Z', null)] }, s2);
+
+const none = { subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null, error_code: null };
+const active = { subscription_status: 'active', modules: ['kds', 'pos'], limits: { sms: 100 }, current_period_end: '2026-12-31T00:00:00.000Z', grace_until: '2027-01-07T00:00:00.000Z', error_code: null };
+
+type Body = { clientId: string; installationId?: string; nonce: string };
+
+/** What POST /v1/licenses/check answers (docs/contracts/signed-license-check.md): legacy fields plus `signed`. */
+function centre(over: Partial<LicenseCheckPayload>, signer = s1, legacy: Record<string, unknown> = {}) {
+  return (body: Body) => {
+    const payload = {
+      type: 'license_check', product: 'hotel', client_id: body.clientId, installation_id: body.installationId ?? null,
+      nonce: body.nonce, result: 'active', ...active, issued_at: ISSUED, expires_at: EXPIRES, ...over,
+    } as LicenseCheckPayload;
+    const json = { status: payload.result, modules: payload.modules, ...legacy, signed: signLicenseCheck(payload, signer) };
+    return Promise.resolve(JSON.parse(JSON.stringify(json)) as unknown);
+  };
+}
+const base = { keySet: root, product: 'hotel', clientId: 'c-1', now: () => now };
+
+describe('checkLicense', () => {
+  it('active answer: modules and limits from the signed payload', async () => {
+    const out = await checkLicense({ ...base, request: centre({}) });
+    expect(out.state).toBe('active');
+    if (out.state === 'active') expect(out.payload.modules).toEqual(['kds', 'pos']);
+  });
+
+  it('expired, suspended and none are inactive; error is an outage', async () => {
+    const mk = (result: LicenseCheckPayload['result'], extra: Partial<LicenseCheckPayload> = {}) =>
+      checkLicense({ ...base, request: centre({ result, ...none, ...extra }) });
+    expect((await mk('suspended')).state).toBe('inactive');
+    expect((await mk('none')).state).toBe('inactive');
+    expect((await mk('expired', { current_period_end: '2026-12-01T00:00:00.000Z', grace_until: '2026-12-08T00:00:00.000Z' })).state).toBe('inactive');
+    expect((await mk('error', { error_code: 'invalid_limit' })).state).toBe('outage');
+  });
+
+  it('ignores the unsigned top-level fields: legacy says active, signed says none', async () => {
+    const out = await checkLicense({ ...base, request: centre({ result: 'none', ...none }, s1, { status: 'active', modules: ['pos'] }) });
+    expect(out.state).toBe('inactive');
+  });
+
+  it('sends a fresh nonce each time, and installationId only when given', async () => {
+    const seen: Body[] = [];
+    const req = (b: Body) => (seen.push(b), centre({})(b));
+    await checkLicense({ ...base, request: req });
+    await checkLicense({ ...base, request: req, installationId: 'i-1' });
+    expect(seen[0]!.nonce).not.toBe(seen[1]!.nonce);
+    expect(seen[0]!.nonce).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+    expect('installationId' in seen[0]!).toBe(false);
+    expect(seen[1]!.installationId).toBe('i-1');
+  });
+
+  it('rejects a replayed answer (another request\'s nonce), a missing signed and a wrong client', async () => {
+    const replay = await checkLicense({ ...base, request: () => centre({})({ clientId: 'c-1', nonce: 'AAAAAAAAAAAAAAAAAAAAAA' }) });
+    expect(replay).toMatchObject({ state: 'rejected', reason: 'wrong_nonce' });
+    expect(await checkLicense({ ...base, request: () => Promise.resolve({ status: 'active', modules: ['pos'] }) })).toMatchObject({ state: 'rejected', reason: 'missing_signed' });
+    expect(await checkLicense({ ...base, request: () => Promise.resolve(null) })).toMatchObject({ state: 'rejected', reason: 'missing_signed' });
+    expect(await checkLicense({ ...base, request: centre({ client_id: 'other' }) })).toMatchObject({ state: 'rejected', reason: 'wrong_client' });
+  });
+
+  it('rotation: unknown_key triggers one refresh and one re-verification, not a second request', async () => {
+    let requests = 0;
+    let refreshes = 0;
+    const out = await checkLicense({
+      ...base,
+      request: (b) => (requests++, centre({}, s2)(b)),
+      refreshKeys: async () => (refreshes++, (await walkKeyChain({ start: root, fetchSince: async () => ({ keySets: [set2, set3] }) })).trusted),
+    });
+    expect(out.state).toBe('active');
+    expect(out.keySet.issued_at).toBe('2026-12-10T00:00:00Z');
+    expect([requests, refreshes]).toEqual([1, 1]);
+  });
+
+  it('rotation without refresh, or a refresh that finds nothing, is rejected unknown_key', async () => {
+    expect(await checkLicense({ ...base, request: centre({}, s2) })).toMatchObject({ state: 'rejected', reason: 'unknown_key' });
+    let refreshes = 0;
+    const out = await checkLicense({ ...base, request: centre({}, s2), refreshKeys: async () => (refreshes++, null) });
+    expect(out).toMatchObject({ state: 'rejected', reason: 'unknown_key' });
+    expect(refreshes).toBe(1);
+  });
+
+  it('a transport error propagates: an unreachable centre is not an answer', async () => {
+    await expect(checkLicense({ ...base, request: () => Promise.reject(new Error('down')) })).rejects.toThrow('down');
+  });
+
+  it('rejects an answer past its lifetime and one from the future', async () => {
+    expect(await checkLicense({ ...base, request: centre({}), now: () => new Date('2026-12-21T10:16:00.000Z') })).toMatchObject({ reason: 'expired' });
+    expect(await checkLicense({ ...base, request: centre({}), now: () => new Date('2026-12-21T09:50:00.000Z') })).toMatchObject({ reason: 'not_yet_valid' });
+  });
+});
+
+describe('parseKeySetsResponse', () => {
+  it('reads the since form and the bare latest set, nothing else', () => {
+    expect(parseKeySetsResponse({ keySets: [set2] })).toEqual([set2]);
+    expect(parseKeySetsResponse(set2)).toEqual([set2]);
+    for (const bad of [null, undefined, 1, 'x', [], {}, { keySets: 'x' }, { key_id: 1, payload: {} }]) expect(parseKeySetsResponse(bad)).toBeNull();
+  });
+});
+
+describe('walkKeyChain', () => {
+  const server = (pages: unknown[][]) => {
+    const asked: string[] = [];
+    let i = 0;
+    return { asked, fetchSince: async (since: string) => (asked.push(since), { keySets: pages[Math.min(i++, pages.length - 1)] }) };
+  };
+
+  it('accepts the chain in order and asks with the trusted issued_at', async () => {
+    const s = server([[set2, set3], []]);
+    const r = await walkKeyChain({ start: root, fetchSince: s.fetchSince });
+    expect(r.trusted.issued_at).toBe('2026-12-10T00:00:00Z');
+    expect(r.accepted).toEqual([set2, set3]);
+    expect(r.stopped).toBe('complete');
+    expect(s.asked).toEqual(['2026-01-01T00:00:00Z', '2026-12-10T00:00:00Z']);
+  });
+
+  it('stops with complete after a page that brings nothing new, no_progress when it never did', async () => {
+    const r = await walkKeyChain({ start: root, fetchSince: server([[set2], []]).fetchSince });
+    expect(r.accepted).toEqual([set2]);
+    expect(r.stopped).toBe('complete');
+    expect((await walkKeyChain({ start: root, fetchSince: server([[]]).fetchSince })).stopped).toBe('no_progress');
+  });
+
+  it('skips an authentic set that is not newer than the trusted one', async () => {
+    const trusted3 = (await walkKeyChain({ start: root, fetchSince: server([[set2, set3], []]).fetchSince })).trusted;
+    const r = await walkKeyChain({ start: trusted3, fetchSince: server([[set3]]).fetchSince });
+    expect(r.stopped).toBe('no_progress');
+    expect(r.trusted).toBe(trusted3);
+  });
+
+  it('stops at the first refused set and keeps what chained; out-of-order is a refusal', async () => {
+    const r = await walkKeyChain({ start: root, fetchSince: server([[set3, set2]]).fetchSince });
+    expect(r.stopped).toBe('refused');
+    expect(r.accepted).toEqual([]);
+    expect(r.trusted).toBe(root);
+    const forged = { ...set2, signature: set2.signature.slice(0, -2) + 'AA' };
+    const r2 = await walkKeyChain({ start: root, fetchSince: server([[forged]]).fetchSince });
+    expect(r2).toMatchObject({ stopped: 'refused', detail: 'bad_signature' });
+  });
+
+  it('a failing fetch or an odd body ends the walk with what was accepted', async () => {
+    let n = 0;
+    const r = await walkKeyChain({ start: root, fetchSince: async () => { if (n++ === 0) return { keySets: [set2] }; throw new Error('timeout'); } });
+    expect(r).toMatchObject({ stopped: 'fetch_failed', detail: 'timeout' });
+    expect(r.accepted).toEqual([set2]);
+    expect((await walkKeyChain({ start: root, fetchSince: async () => 'nope' })).stopped).toBe('bad_response');
+  });
+
+  it('never loops: progress on every page stops at the page limit', async () => {
+    const s = server([[set2], [set3]]);
+    const r = await walkKeyChain({ start: root, maxPages: 2, fetchSince: s.fetchSince });
+    expect(r.stopped).toBe('page_limit');
+    expect(s.asked).toHaveLength(2);
+    expect(MAX_KEY_PAGES).toBe(10);
+  });
+
+  it('a corrupt trusted start is a refusal, not a throw', async () => {
+    const r = await walkKeyChain({ start: { issued_at: 'garbage', keys: [] }, fetchSince: server([[set2]]).fetchSince });
+    expect(r.stopped).toBe('refused');
+  });
+});

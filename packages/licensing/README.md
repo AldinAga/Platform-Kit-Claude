@@ -103,3 +103,21 @@ Nula u koloni znači da tu vrstu testa mutacija ne hvata; svaka mutacija pada u 
 ### Potpisana provera licence (od 0.5.0)
 
 Hub i gateway ne pišu sopstvenu verifikaciju. **`ok: true` ne znači licencirano**: znači da je odgovor pravi, svež i o ovom zahtevu. Pozivalac mora da proveri `payload.result === 'active'` pre nego što dodeli bilo koji modul. `verifySignedLicenseCheck({ signed, keySet, expected: { product, clientId, installationId?, nonce }, now })` vraća `{ ok: true, payload }` ili `{ ok: false, reason }`. Razlozi: `missing_signed`, `bad_format`, `unknown_key`, `bad_signature`, `wrong_product`, `wrong_client`, `wrong_installation`, `wrong_nonce`, `not_yet_valid`, `expired`. Pri `unknown_key` posle rotacije: povuci `GET /v1/keys`, prihvati sa `acceptKeySet` i pozovi još jednom. Moduli, limiti, rezultat i datumi se uzimaju samo iz `payload`. `nonce` je obavezan, a nevažeći `now` (npr. `new Date(NaN)`) ili `skewMs` koji nije ceo broj od 0 do 5 minuta (`MAX_CLOCK_SKEW_MS`) bacaju `TypeError` umesto da isključe proveru vremena. Povratni `payload` je privatna kopija onoga što je proveravano. Potpisnik i verifikator primenjuju ista pravila među poljima (npr. `suspended` ne sme da nosi module). Admin Panel potpisuje sa `signLicenseCheck(payload, signer)`, koja odbija odgovor koji bi hub odbacio (rok duži od 10 minuta, nepoznat rezultat). Slučaj "licenca ili skup ključeva kao provera" u ugovornom testu ne izoluje proveru `type` (padne i zbog drugih polja); nju izoluje samo vektor `bad_format_payload_is_a_licence_type`. Zamrznuti vektori su u `vectors/license-check-v1.json` (58 slučajeva).
+
+## Provera licence kod Centralnog admina (od 0.6.0)
+
+Transport ostaje vaš (auth, TLS, timeout, parsiranje JSON-a u vašem realmu); paket radi nonce, verifikaciju i ishod.
+
+```ts
+const out = await checkLicense({
+  product: 'hotel', clientId, installationId,
+  keySet: trusted,                       // trenutno poverenje
+  request: (body) => postJson('/v1/licenses/check', body),
+  refreshKeys: async () => (await walkKeyChain({ start: trusted, fetchSince: getKeys })).trusted,
+});
+// out.state: 'active' | 'inactive' | 'outage' | 'rejected'; out.keySet sačuvati ako se promenio
+```
+
+Module i limite uzimati samo iz `out.payload` kad je `state === 'active'`. `outage` i `rejected` ne znače
+ni da licenca važi ni da ne važi: zadržati poslednje poznato stanje. Bacanje iz `request` znači da centar nije dostupan.
+Testovi simuliraju Centralni admin po `docs/contracts/signed-license-check.md` (ne žive snimke odgovora).
