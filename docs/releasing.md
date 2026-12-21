@@ -21,6 +21,7 @@ Example for `@platform/licensing`; other packages work the same with their own n
    - copies the file into `vendor/platform/` (file copy, not shell redirection), removes the old tarball,
    - changes the `file:` reference in `package.json`, runs `pnpm install` so the lockfile updates,
    - runs its own tests (and `runLicenseContract` from `@platform/licensing/contract` for licensing),
+   - adds the hash check to its PR checklist and CI (below), and `pnpm vendor-check vendor/platform` is run from this kit before the PR is merged,
    - runs the hash check in its CI or locally:
      `curl -fsSL https://raw.githubusercontent.com/AldinAga/Platform-Kit-Claude/master/tools/check-vendored-licensing.mjs | node --input-type=module - vendor/platform/platform-licensing-<version>.tgz`
      Exit 1 means the vendored file differs from the release; exit 2 means the version is missing from `releases.json`.
