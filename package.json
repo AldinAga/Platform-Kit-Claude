@@ -9,7 +9,7 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "test:scripts": "node --test scripts/guard-registry.test.mjs scripts/vendor-check.test.mjs",
+    "test:scripts": "node --test scripts/guard-registry.test.mjs scripts/vendor-check.test.mjs tools/check-vendored-licensing.test.mjs",
     "vendor-check": "node scripts/vendor-check.mjs"
   }
 }

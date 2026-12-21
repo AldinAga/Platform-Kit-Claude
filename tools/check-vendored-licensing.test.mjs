@@ -1,0 +1,26 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const script = fileURLToPath(new URL('./check-vendored-licensing.mjs', import.meta.url));
+const dir = mkdtempSync(join(tmpdir(), 'cvl-'));
+const bytes = Buffer.from('tarball bytes');
+// sha512 of "tarball bytes", computed by the test itself so the table is not derived from the subject.
+const { createHash } = await import('node:crypto');
+const hash = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
+const releases = join(dir, 'releases.json');
+writeFileSync(releases, JSON.stringify({ 'platform-licensing': { '1.2.3': hash } }));
+const run = (name, content) => {
+  const f = join(dir, name);
+  writeFileSync(f, content);
+  return spawnSync(process.execPath, [script, '--releases', releases, f], { encoding: 'utf8' });
+};
+
+test('same bytes: exit 0', () => assert.equal(run('platform-licensing-1.2.3.tgz', bytes).status, 0));
+test('one byte differs: exit 1', () => assert.equal(run('platform-licensing-1.2.3.tgz', Buffer.from('tarball byteS')).status, 1));
+test('version missing from the table: exit 2, never a pass', () => assert.equal(run('platform-licensing-9.9.9.tgz', bytes).status, 2));
+test('wrong file name: exit 2', () => assert.equal(run('other-1.2.3.tgz', bytes).status, 2));
