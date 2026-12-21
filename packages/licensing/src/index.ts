@@ -50,7 +50,6 @@ export {
   CHECK_MAX_AGE_MS,
   signLicenseCheck,
   verifySignedLicenseCheck,
-  licenseCheckPayloadProblem,
 } from './license-check.js';
 export type {
   CheckResult,

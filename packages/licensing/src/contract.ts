@@ -298,10 +298,12 @@ export function runLicenseContract(t?: LicenseContractTestApi): void {
       assert.deepEqual(verifyAt(null, pinned, T), { ok: false, reason: 'missing_signed' });
     });
 
-    it('rejects an answer changed after signing (result, modules)', () => {
-      const flipped = signLicenseCheck(check({ result: 'none', subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null }), root);
-      const forged = { ...flipped, payload: { ...flipped.payload, result: 'active', modules: ['core'] } };
-      assert.deepEqual(verifyAt(forged, pinned, T), { ok: false, reason: 'bad_signature' });
+    it('rejects an answer changed after signing (modules, limits, period end)', () => {
+      const small = signLicenseCheck(check({ modules: ['core'], limits: { users: 1 } }), root);
+      const forge = (patch: Partial<LicenseCheckPayload>) => ({ ...small, payload: { ...small.payload, ...patch } });
+      assert.deepEqual(verifyAt(forge({ modules: ['core', 'reports'] }), pinned, T), { ok: false, reason: 'bad_signature' });
+      assert.deepEqual(verifyAt(forge({ limits: { users: 500 } }), pinned, T), { ok: false, reason: 'bad_signature' });
+      assert.deepEqual(verifyAt(forge({ current_period_end: '2030-01-01T00:00:00.000Z' }), pinned, T), { ok: false, reason: 'bad_signature' });
     });
 
     it('rejects a licence or a key set presented as a check (signature reuse across types)', () => {
@@ -335,6 +337,29 @@ export function runLicenseContract(t?: LicenseContractTestApi): void {
       assert.ok(verifyAt(good, pinned, '2026-03-10T08:00:00.000Z' ).ok);
       assert.ok(verifyAt(good, pinned, '2026-03-10T07:55:00.000Z').ok);
       assert.deepEqual(verifyAt(good, pinned, '2026-03-10T07:54:59.999Z'), { ok: false, reason: 'not_yet_valid' });
+    });
+
+    it('ok means genuine, not licensed: a signed suspended answer verifies and says so', () => {
+      const suspended = signLicenseCheck(check({ result: 'suspended', subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null }), root);
+      const r = verifyAt(suspended, pinned, T);
+      assert.ok(r.ok);
+      assert.equal(r.payload.result, 'suspended');
+      assert.deepEqual(r.payload.modules, []);
+    });
+
+    it('the signer refuses a contradictory answer (modules on a suspended subscription)', () => {
+      const contradictory = check({ result: 'suspended', subscription_status: null, limits: {}, current_period_end: null, grace_until: null });
+      assert.throws(() => signLicenseCheck(contradictory, root), TypeError);
+    });
+
+    it('honours the skew the caller sets, and refuses a clock or skew that would turn the time checks off', () => {
+      const run = (now: Date, skewMs?: number) =>
+        verifySignedLicenseCheck({ signed: good, keySet: pinned, expected: asked, now, skewMs });
+      assert.deepEqual(run(new Date('2026-03-10T08:10:00.000Z'), 0), { ok: false, reason: 'expired' });
+      assert.ok(run(new Date('2026-03-10T08:09:59.999Z'), 0).ok);
+      assert.deepEqual(run(new Date('2026-03-10T07:59:59.999Z'), 0), { ok: false, reason: 'not_yet_valid' });
+      assert.throws(() => run(new Date(NaN)), TypeError);
+      for (const bad of [NaN, Infinity, -1]) assert.throws(() => run(new Date(T), bad), TypeError);
     });
 
     it('the signer refuses an answer that lives longer than 10 minutes', () => {

@@ -45,6 +45,9 @@ describe('signLicenseCheck', () => {
     expect(() => signLicenseCheck({ ...payload, expires_at: '2026-12-21T10:10:01.000Z' }, signer)).toThrow(/10 minutes/);
     expect(() => signLicenseCheck({ ...payload, type: 'license' } as never, signer)).toThrow(/license_check/);
     expect(() => signLicenseCheck({ ...payload, result: 'x' } as never, signer)).toThrow(/result/);
+    const suspended = { ...payload, result: 'suspended' as const, subscription_status: null, current_period_end: null, grace_until: null, limits: {} };
+    expect(() => signLicenseCheck(suspended, signer)).toThrow(/modules/);
+    expect(() => signLicenseCheck({ ...suspended, modules: [] }, signer)).not.toThrow();
   });
 });
 
@@ -61,12 +64,50 @@ describe('verifySignedLicenseCheck', () => {
     expect(() => verifySignedLicenseCheck({ signed, keySet, expected: { ...expected, nonce: 'short' }, now })).toThrow(TypeError);
   });
 
-  it('rejects hostile shapes without throwing', () => {
+  it('rejects hostile shapes without throwing, with the exact reason', () => {
     const { keySet } = setup();
-    for (const signed of [undefined, null, 7, [], {}, { format: 1, key_id: 'k1', payload: {}, signature: 's' }]) {
-      const r = verifySignedLicenseCheck({ signed, keySet, expected, now });
-      expect(r.ok).toBe(false);
+    const reason = (signed: unknown) => verifySignedLicenseCheck({ signed, keySet, expected, now });
+    expect(reason(undefined)).toEqual({ ok: false, reason: 'missing_signed' });
+    expect(reason(null)).toEqual({ ok: false, reason: 'missing_signed' });
+    for (const signed of [7, 'x', [], {}, { format: 1, key_id: 'k1', payload: {}, signature: 's' }, { format: 1, key_id: 'k1', payload, signature: 5 }]) {
+      expect(reason(signed)).toEqual({ ok: false, reason: 'bad_format' });
     }
+    // A payload that cannot be copied (a function value) is hostile too, not a crash.
+    expect(reason({ format: 1, key_id: 'k1', payload: { fn: () => 1 }, signature: 's' })).toEqual({ ok: false, reason: 'bad_format' });
+  });
+
+  it('throws on a clock or skew that would switch the time checks off', () => {
+    const { signer, keySet } = setup();
+    const signed = signLicenseCheck(payload, signer);
+    const run = (n: Date, skewMs?: unknown) =>
+      verifySignedLicenseCheck({ signed, keySet, expected, now: n, skewMs: skewMs as number });
+    expect(() => run(new Date(NaN))).toThrow(/invalid Date/);
+    expect(() => run(new Date(undefined as never))).toThrow(TypeError);
+    expect(() => run({ getTime: () => now.getTime() } as never)).toThrow(TypeError);
+    for (const bad of [NaN, Infinity, -1, 1.5, '300000', Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => run(now, bad)).toThrow(/skewMs/);
+    }
+    // A skewMs of 0 is a legitimate setting.
+    expect(run(now, 0).ok).toBe(true);
+  });
+
+  it('does not read the input twice: the result is a private copy of what was verified', () => {
+    const { signer, keySet } = setup();
+    const signed = signLicenseCheck(payload, signer);
+    const r = verifySignedLicenseCheck({ signed, keySet, expected, now });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.payload).not.toBe(signed.payload);
+    expect(r.payload.modules).not.toBe(signed.payload.modules);
+    signed.payload.modules.push('hacked'); // caller mutates its own object afterwards
+    expect(r.payload.modules).toEqual(['pos']);
+    // Verified bytes are the returned bytes: a payload that changes between reads is not accepted.
+    let reads = 0;
+    const flapping = { ...signLicenseCheck(payload, signer) } as { payload: unknown };
+    const real = flapping.payload;
+    Object.defineProperty(flapping, 'payload', { get: () => (reads++ === 0 ? real : { ...(real as object), result: 'none' }) });
+    expect(verifySignedLicenseCheck({ signed: flapping, keySet, expected, now }).ok).toBe(true);
+    expect(reads).toBe(1);
   });
 
   it('after a rotation: unknown_key, then accepts once the new key set is taken', () => {

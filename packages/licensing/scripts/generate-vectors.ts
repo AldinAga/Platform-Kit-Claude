@@ -350,6 +350,7 @@ export interface LicenseCheckVectorCase {
   input: {
     expected: { product: string; clientId: string; installationId: string | null; nonce: string };
     now: string;
+    skewMs?: number;
   };
   expect: LicenseCheckVectorExpect;
 }
@@ -381,10 +382,13 @@ const CHECK_BASE: LicenseCheckPayload = {
 
 export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
   const { signer, publicKey } = testKey();
+  const retired = testKey(KEY_ID_2, SEED_2);
   const trusted: KeySet = {
     issued_at: '2026-01-01T00:00:00Z',
     keys: [
       { key_id: KEY_ID, public_key: publicKey, active_from: '2026-01-01T00:00:00Z', active_until: null },
+      // Retired at 09:00 on the day of the vectors: it may vouch only for answers stamped up to then.
+      { key_id: KEY_ID_2, public_key: retired.publicKey, active_from: '2026-01-01T00:00:00Z', active_until: '2026-12-21T09:00:00Z' },
     ],
   };
   const issue = (o: Record<string, unknown> = {}, s: Signer = signer) =>
@@ -395,7 +399,8 @@ export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
     signed: unknown,
     now: string,
     expect: LicenseCheckVectorExpect,
-    expected: Partial<LicenseCheckVectorCase['input']['expected']> = {}
+    expected: Partial<LicenseCheckVectorCase['input']['expected']> = {},
+    skewMs?: number
   ): void => {
     cases.push({
       name,
@@ -403,6 +408,7 @@ export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
       input: {
         expected: { product: 'hotel', clientId: 'c-1', installationId: null, nonce: CHECK_NONCE, ...expected },
         now,
+        ...(skewMs === undefined ? {} : { skewMs }),
       },
       expect,
     });
@@ -427,10 +433,13 @@ export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
   add('bad_format_unknown_subscription_status', issue({ subscription_status: 'cancelled' }), fresh, no('bad_format'));
   add('bad_format_unknown_result', issue({ result: 'maybe' }), fresh, no('bad_format'));
   add('unknown_key', issue({}, { ...signer, keyId: 'other-key' }), fresh, no('unknown_key'));
-  add('key_not_yet_active_at_issued_at', issue({ issued_at: '2025-12-31T23:59:59.000Z', expires_at: '2025-12-31T23:59:59.500Z' }), '2025-12-31T23:59:59.250Z', no('unknown_key'));
+  // now is already inside the key's window; only issued_at is before it.
+  add('key_not_yet_active_at_issued_at', issue({ issued_at: '2025-12-31T23:59:59.000Z', expires_at: '2025-12-31T23:59:59.500Z' }), '2026-01-01T00:00:01.000Z', no('unknown_key'));
+  add('retired_key_vouches_for_answer_stamped_inside_its_window', issue({ issued_at: '2026-12-21T08:50:00.000Z', expires_at: '2026-12-21T09:00:00.000Z' }, { ...retired.signer }), '2026-12-21T09:01:00.000Z', ok);
+  add('retired_key_cannot_vouch_for_answer_stamped_after_retirement', issue({ issued_at: '2026-12-21T09:00:01.000Z', expires_at: '2026-12-21T09:10:00.000Z' }, { ...retired.signer }), '2026-12-21T09:01:00.000Z', no('unknown_key'));
   const good = issue();
   add('bad_signature_tampered_modules', { ...good, payload: { ...good.payload, modules: ['hotel.core', 'pos', 'extra'] } }, fresh, no('bad_signature'));
-  add('bad_signature_tampered_result', { ...good, payload: { ...good.payload, result: 'none' } }, fresh, no('bad_signature'));
+  add('bad_signature_tampered_period_end', { ...good, payload: { ...good.payload, current_period_end: '2030-12-31T00:00:00.000Z' } }, fresh, no('bad_signature'));
   add('wrong_product', issue({ product: 'pos' }), fresh, no('wrong_product'));
   add('wrong_client', issue({ client_id: 'c-2' }), fresh, no('wrong_client'));
   add('wrong_installation_payload_has_none', issue(), fresh, no('wrong_installation'), { installationId: 'inst-1' });
@@ -439,6 +448,47 @@ export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
   add('wrong_nonce', issue({ nonce: 'ZyXwVuTsRqPoNmLk9876' }), fresh, no('wrong_nonce'));
   add('wrong_nonce_payload_has_none', issue({ nonce: null }), fresh, no('wrong_nonce'));
 
+
+  // Field types
+  add('bad_format_modules_not_strings', issue({ modules: [1] }), fresh, no('bad_format'));
+  add('bad_format_limit_negative', issue({ limits: { rooms: -1 } }), fresh, no('bad_format'));
+  add('bad_format_current_period_end_malformed', issue({ current_period_end: 'tomorrow' }), fresh, no('bad_format'));
+  add('bad_format_grace_until_malformed', issue({ grace_until: '2027-01-07' }), fresh, no('bad_format'));
+  add('bad_format_error_code_not_a_string', issue({ result: 'error', subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null, error_code: 5 }), fresh, no('bad_format'));
+  add('bad_format_installation_id_not_a_string', issue({ installation_id: 7 }), fresh, no('bad_format'));
+  add('bad_format_expires_equals_issued', issue({ expires_at: '2026-12-21T10:00:00.000Z' }), fresh, no('bad_format'));
+  add('boundary_lifetime_exactly_10_minutes_is_valid', issue(), fresh, ok);
+
+  // Rules between fields: a signed answer cannot contradict itself
+  const empty = { subscription_status: null, modules: [], limits: {} };
+  add('valid_suspended', issue({ result: 'suspended', ...empty, current_period_end: null, grace_until: null }), fresh, ok);
+  add('valid_expired_keeps_its_dates', issue({ result: 'expired', ...empty }), fresh, ok);
+  add('valid_error_with_code', issue({ result: 'error', ...empty, current_period_end: null, grace_until: null, error_code: 'catalogue_drift' }), fresh, ok);
+  add('bad_format_suspended_with_modules', issue({ result: 'suspended', ...empty, modules: ['pos'], current_period_end: null, grace_until: null }), fresh, no('bad_format'));
+  add('bad_format_none_with_limits', issue({ result: 'none', ...empty, limits: { rooms: 1 }, current_period_end: null, grace_until: null }), fresh, no('bad_format'));
+  add('bad_format_expired_with_subscription_status', issue({ result: 'expired', ...empty, subscription_status: 'active' }), fresh, no('bad_format'));
+  add('bad_format_active_without_subscription_status', issue({ subscription_status: null }), fresh, no('bad_format'));
+  add('bad_format_active_without_dates', issue({ current_period_end: null, grace_until: null }), fresh, no('bad_format'));
+  add('bad_format_none_with_dates', issue({ result: 'none', ...empty }), fresh, no('bad_format'));
+  add('bad_format_error_without_code', issue({ result: 'error', ...empty, current_period_end: null, grace_until: null }), fresh, no('bad_format'));
+  add('bad_format_active_with_error_code', issue({ error_code: 'x' }), fresh, no('bad_format'));
+
+  // The caller's skew setting
+  add('skew_zero_expires_at_expires_at', issue(), '2026-12-21T10:10:00.000Z', no('expired'), {}, 0);
+  add('skew_zero_last_instant_before_expiry', issue(), '2026-12-21T10:09:59.999Z', ok, {}, 0);
+  add('skew_zero_issued_in_the_future', issue(), '2026-12-21T09:59:59.999Z', no('not_yet_valid'), {}, 0);
+  add('skew_zero_issued_exactly_now', issue(), '2026-12-21T10:00:00.000Z', ok, {}, 0);
+  add('skew_one_minute_expired_after_a_minute', issue(), '2026-12-21T10:11:00.000Z', no('expired'), {}, 60_000);
+
+  // Order of the checks (the contract's step order): the first failing step names the reason
+  add('order_unknown_key_before_product', issue({ product: 'pos' }, { ...signer, keyId: 'other-key' }), fresh, no('unknown_key'));
+  add('order_bad_signature_before_product', { ...good, payload: { ...good.payload, product: 'pos' } }, fresh, no('bad_signature'));
+  add('order_product_before_client', issue({ product: 'pos', client_id: 'c-2' }), fresh, no('wrong_product'));
+  add('order_client_before_installation', issue({ client_id: 'c-2' }), fresh, no('wrong_client'), { installationId: 'inst-1' });
+  add('order_installation_before_nonce', issue({ nonce: 'ZyXwVuTsRqPoNmLk9876' }), fresh, no('wrong_installation'), { installationId: 'inst-1' });
+  add('order_nonce_before_expiry', issue({ nonce: 'ZyXwVuTsRqPoNmLk9876' }), '2026-12-21T10:15:00.000Z', no('wrong_nonce'));
+  add('order_bad_format_before_key', issue({ type: 'license' }, { ...signer, keyId: 'other-key' }), fresh, no('bad_format'));
+
   // Self-check against the reference implementation, as the other vector builders do.
   for (const c of cases) {
     const r = verifySignedLicenseCheck({
@@ -446,6 +496,7 @@ export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
       keySet: trusted,
       expected: c.input.expected,
       now: new Date(c.input.now),
+      ...(c.input.skewMs === undefined ? {} : { skewMs: c.input.skewMs }),
     });
     if (r.ok !== c.expect.ok || (!r.ok && !c.expect.ok && r.reason !== c.expect.reason)) {
       throw new Error(`licence-check vector ${c.name} disagrees with the reference implementation`);

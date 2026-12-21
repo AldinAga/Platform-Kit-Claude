@@ -81,6 +81,25 @@ export function licenseCheckPayloadProblem(v: unknown): string | null {
       return `payload.${k} is not a UTC timestamp`;
     }
   }
+  // Rules between fields (contract table): everything but the result and the lifetime is
+  // "empty / null" unless the result says otherwise, so a signed answer cannot say
+  // "suspended" and still carry modules.
+  if (v.result === 'active') {
+    if (v.subscription_status === null) return 'payload.subscription_status is null although result is active';
+  } else {
+    if (v.subscription_status !== null) return 'payload.subscription_status is set although result is not active';
+    if (v.modules.length > 0) return 'payload.modules is not empty although result is not active';
+    if (Object.keys(v.limits).length > 0) return 'payload.limits is not empty although result is not active';
+  }
+  const hasDates = v.result === 'active' || v.result === 'expired';
+  for (const k of ['current_period_end', 'grace_until']) {
+    if (hasDates !== (v[k] !== null)) {
+      return `payload.${k} must be ${hasDates ? 'set' : 'null'} when result is ${String(v.result)}`;
+    }
+  }
+  if ((v.result === 'error') !== (v.error_code !== null)) {
+    return 'payload.error_code must be set when result is error, and null otherwise';
+  }
   const issued = parseUtc(v.issued_at as string);
   const expires = parseUtc(v.expires_at as string);
   if (expires <= issued) return 'payload.expires_at is not after issued_at';
@@ -127,29 +146,38 @@ export interface VerifyLicenseCheckInput {
 }
 
 /**
- * Verifies the `signed` field of a licence check. Fail closed: the caller must grant nothing on
+ * Verifies the `signed` field of a licence check. `ok: true` means the answer is genuine, fresh and
+ * about this request. It does NOT mean licensed: the caller must still require
+ * `payload.result === 'active'` before it grants any module. Fail closed: the caller must grant nothing on
  * `ok: false` and must take result, modules, limits and dates from `payload`, never from the
  * unsigned top-level fields. `unknown_key` after a rotation means: refetch the key set, accept it
- * with acceptKeySet and call again once. Never throws on hostile input; throws TypeError only when
- * `expected.nonce` is not a valid nonce, because a hub that sends none accepts replays.
+ * with acceptKeySet and call again once. Never throws on hostile `signed`; throws TypeError for a
+ * programming error: an invalid `now`, a `skewMs` that is not a non-negative safe integer, or an
+ * `expected.nonce` that is not a valid nonce (a hub that sends none accepts replays).
  */
 export function verifySignedLicenseCheck(input: VerifyLicenseCheckInput): LicenseCheckVerdict {
   const { signed, keySet, expected, now } = input;
-  if (!NONCE_PATTERN.test(expected.nonce)) {
+  // Programming errors throw, as in evaluateLicense: an invalid clock or skew must not turn into
+  // "no time check" (NaN makes every comparison false).
+  if (!(now instanceof Date) || Number.isNaN(now.getTime())) throw new TypeError('now is an invalid Date');
+  const skew = input.skewMs ?? MAX_CLOCK_SKEW_MS;
+  if (!isNonNegativeSafeInteger(skew)) throw new TypeError('skewMs is not a non-negative safe integer');
+  if (typeof expected.nonce !== 'string' || !NONCE_PATTERN.test(expected.nonce)) {
     throw new TypeError('verifySignedLicenseCheck: expected.nonce must match NONCE_PATTERN');
   }
-  const skew = input.skewMs ?? MAX_CLOCK_SKEW_MS;
   if (signed === undefined || signed === null) return { ok: false, reason: 'missing_signed' };
-  if (
-    !isRecord(signed) ||
-    signed.format !== 1 ||
-    typeof signed.key_id !== 'string' ||
-    typeof signed.signature !== 'string' ||
-    licenseCheckPayloadProblem(signed.payload) !== null
-  ) {
+  if (!isRecord(signed) || signed.format !== 1 || typeof signed.key_id !== 'string' || typeof signed.signature !== 'string') {
     return { ok: false, reason: 'bad_format' };
   }
-  const payload = signed.payload as LicenseCheckPayload;
+  // Work on one private copy, so what is verified is exactly what is returned and a getter or a
+  // later mutation by the caller cannot change it in between.
+  let payload: LicenseCheckPayload;
+  try {
+    payload = structuredClone(signed.payload) as LicenseCheckPayload;
+  } catch {
+    return { ok: false, reason: 'bad_format' };
+  }
+  if (licenseCheckPayloadProblem(payload) !== null) return { ok: false, reason: 'bad_format' };
   // The key is looked up at the signing time the payload claims, as for licences: a key is
   // trusted only inside its window, and verification below proves issued_at was not altered.
   const entry = findKey(keySet, signed.key_id, new Date(parseUtc(payload.issued_at)));
@@ -164,7 +192,8 @@ export function verifySignedLicenseCheck(input: VerifyLicenseCheckInput): Licens
   }
   if (payload.nonce !== expected.nonce) return { ok: false, reason: 'wrong_nonce' };
   const t = now.getTime();
-  if (parseUtc(payload.issued_at) > t + skew) return { ok: false, reason: 'not_yet_valid' };
-  if (t >= parseUtc(payload.expires_at) + skew) return { ok: false, reason: 'expired' };
+  // Written as positives so that anything odd falls into the rejection, never past it.
+  if (!(t >= parseUtc(payload.issued_at) - skew)) return { ok: false, reason: 'not_yet_valid' };
+  if (!(t < parseUtc(payload.expires_at) + skew)) return { ok: false, reason: 'expired' };
   return { ok: true, payload };
 }

@@ -4,10 +4,11 @@
 
 - Added `signLicenseCheck` and `verifySignedLicenseCheck` for the signed answer of `POST /v1/licenses/check`
   (Admin Panel `docs/contracts/signed-license-check.md`): payload rules, signature through the key chain,
-  binding to product, client, installation and nonce, 10 minute lifetime plus 5 minute skew. Also exported:
-  `licenseCheckPayloadProblem`, `CHECK_MAX_AGE_MS` and the types.
-- Added frozen vectors `vectors/license-check-v1.json` (26 cases) and tests.
-- `runLicenseContract` has a third block for the signed check (15 cases).
+  rules between fields (a suspended answer carries no modules), `ok: true` means genuine, not licensed (check `payload.result`),
+  `TypeError` for an invalid `now` or `skewMs`, binding to product, client, installation and nonce, 10 minute lifetime plus 5 minute skew. Also exported:
+  `CHECK_MAX_AGE_MS` and the types. The payload rules are shared by signer and verifier but not exported.
+- Added frozen vectors `vectors/license-check-v1.json` (59 cases) and tests.
+- `runLicenseContract` has a third block for the signed check (18 cases).
 - Licence and key-set formats and every existing function are unchanged.
 
 ## 0.4.0

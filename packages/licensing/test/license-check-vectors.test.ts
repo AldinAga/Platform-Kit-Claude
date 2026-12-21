@@ -18,6 +18,7 @@ describe('licence-check test vectors', () => {
       keySet: file.trusted_keys,
       expected: c.input.expected,
       now: new Date(c.input.now),
+      ...(c.input.skewMs === undefined ? {} : { skewMs: c.input.skewMs }),
     });
     expect(r.ok).toBe(c.expect.ok);
     if (!c.expect.ok) expect(r).toMatchObject({ reason: c.expect.reason });
