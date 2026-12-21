@@ -185,3 +185,33 @@ describe('single reads (getters cannot show the check one value and the use anot
   });
 });
 
+
+describe('host-realm structuredClone (Jest node environment)', () => {
+  it('does not depend on structuredClone: sign and verify work when it returns foreign-realm objects', () => {
+    const original = globalThis.structuredClone;
+    // What Jest's node environment effectively does: a clone made in another realm.
+    globalThis.structuredClone = ((v: unknown) => runInNewContext(`(${JSON.stringify(v)})`)) as typeof structuredClone;
+    try {
+      const { signer, keySet } = setup();
+      const env = signLicenseCheck(payload, signer);
+      expect(Object.getPrototypeOf(env.payload)).toBe(Object.prototype);
+      const v = verifySignedLicenseCheck({ signed: env, keySet, expected, now });
+      expect(v.ok).toBe(true);
+      if (v.ok) expect(Object.getPrototypeOf(v.payload)).toBe(Object.prototype);
+    } finally {
+      globalThis.structuredClone = original;
+    }
+  });
+
+  it('accepts a foreign-realm plain payload and rejects non-plain, cyclic and too deep ones', () => {
+    const { signer, keySet } = setup();
+    const foreign = runInNewContext(`(${JSON.stringify(payload)})`) as LicenseCheckPayload;
+    expect(verifySignedLicenseCheck({ signed: signLicenseCheck(foreign, signer), keySet, expected, now }).ok).toBe(true);
+    expect(() => signLicenseCheck({ ...payload, extra: new Date() } as never, signer)).toThrow(TypeError);
+    const cyc: Record<string, unknown> = { ...payload };
+    cyc.self = cyc;
+    expect(() => signLicenseCheck(cyc as never, signer)).toThrow(TypeError);
+    const env = signLicenseCheck(payload, signer);
+    expect(verifySignedLicenseCheck({ signed: { ...env, payload: cyc }, keySet, expected, now })).toEqual({ ok: false, reason: 'bad_format' });
+  });
+});

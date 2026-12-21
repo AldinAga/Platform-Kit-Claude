@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- `signLicenseCheck` and `verifySignedLicenseCheck` no longer use `structuredClone`: under Jest's node environment it returns host-realm objects that `canonicalize` rejects as non-plain. They copy JSON values with their own code (plain objects of any realm accepted, getters read once, cycles and depth over 16 rejected). Signing and verdicts are unchanged.
+
 ## 0.5.1
 
 - `signLicenseCheck` copies the payload before validating it and signs the copy; `verifySignedLicenseCheck` reads `key_id`, `signature` and `now` once (`now` through `Date.prototype.getTime`, so a lying subclass or a getter cannot change what is checked). No format change.

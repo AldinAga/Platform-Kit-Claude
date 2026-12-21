@@ -107,6 +107,32 @@ export function licenseCheckPayloadProblem(v: unknown): string | null {
   return null;
 }
 
+const MAX_COPY_DEPTH = 16;
+
+/**
+ * Private copy built from this module's own realm. structuredClone returns objects of the host
+ * realm, which canonicalize rejects as non-plain under Jest's node environment. Reads every
+ * property once (so getters cannot change their answer), accepts JSON values only, and throws
+ * TypeError for anything else, for cycles and for excess depth.
+ */
+function copyJson(value: unknown, depth = 0): unknown {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError('non-finite number');
+    return value;
+  }
+  if (typeof value !== 'object' || depth > MAX_COPY_DEPTH) throw new TypeError('not a JSON value');
+  if (Array.isArray(value)) return Array.from({ length: value.length }, (_, i) => copyJson(value[i], depth + 1));
+  // Plain in any realm: null prototype, or a prototype that itself has none (Object.prototype).
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== null && Object.getPrototypeOf(proto) !== null) throw new TypeError('not a plain object');
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    out[key] = copyJson((value as Record<string, unknown>)[key], depth + 1);
+  }
+  return out;
+}
+
 /**
  * Signs a licence-check answer after the structural rules every hub applies, throwing TypeError
  * otherwise, so the Admin Panel cannot sign an answer the hubs would reject.
@@ -114,7 +140,7 @@ export function licenseCheckPayloadProblem(v: unknown): string | null {
 export function signLicenseCheck(payload: LicenseCheckPayload, signer: Signer): LicenseCheckEnvelope {
   // One copy, taken first: what is validated is exactly what is signed and returned, even if the
   // caller's object has getters or changes meanwhile.
-  const copy = structuredClone(payload);
+  const copy = copyJson(payload) as LicenseCheckPayload;
   const problem = licenseCheckPayloadProblem(copy);
   if (problem) throw new TypeError(`signLicenseCheck: ${problem}`);
   return signPayload(copy, signer);
@@ -184,7 +210,7 @@ export function verifySignedLicenseCheck(input: VerifyLicenseCheckInput): Licens
   // later mutation by the caller cannot change it in between.
   let payload: LicenseCheckPayload;
   try {
-    payload = structuredClone(signed.payload) as LicenseCheckPayload;
+    payload = copyJson(signed.payload) as LicenseCheckPayload;
   } catch {
     return { ok: false, reason: 'bad_format' };
   }
