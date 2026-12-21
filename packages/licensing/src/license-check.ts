@@ -112,10 +112,12 @@ export function licenseCheckPayloadProblem(v: unknown): string | null {
  * otherwise, so the Admin Panel cannot sign an answer the hubs would reject.
  */
 export function signLicenseCheck(payload: LicenseCheckPayload, signer: Signer): LicenseCheckEnvelope {
-  const problem = licenseCheckPayloadProblem(payload);
+  // One copy, taken first: what is validated is exactly what is signed and returned, even if the
+  // caller's object has getters or changes meanwhile.
+  const copy = structuredClone(payload);
+  const problem = licenseCheckPayloadProblem(copy);
   if (problem) throw new TypeError(`signLicenseCheck: ${problem}`);
-  // A copy, so the returned envelope shares no object with the caller's payload.
-  return signPayload(structuredClone(payload), signer);
+  return signPayload(copy, signer);
 }
 
 export type LicenseCheckRejection =
@@ -160,10 +162,10 @@ export function verifySignedLicenseCheck(input: VerifyLicenseCheckInput): Licens
   const { signed, keySet, expected, now } = input;
   // Programming errors throw, as in evaluateLicense: an invalid clock or skew must not turn into
   // "no time check" (NaN makes every comparison false).
-  // toString, not instanceof: a Date from another realm (vm, jsdom) is a valid clock too.
-  if (Object.prototype.toString.call(now) !== '[object Date]' || Number.isNaN(now.getTime())) {
-    throw new TypeError('now is an invalid Date');
-  }
+  // One read through the intrinsic: it throws TypeError for anything that is not a Date, works for a
+  // Date from another realm (vm, jsdom) and ignores a subclass's overridden getTime.
+  const t = Date.prototype.getTime.call(now);
+  if (Number.isNaN(t)) throw new TypeError('now is an invalid Date');
   const skew = input.skewMs ?? MAX_CLOCK_SKEW_MS;
   // Capped at the contract's 5 minutes: a larger value (or a typo) would accept year-old answers.
   if (!isNonNegativeSafeInteger(skew) || skew > MAX_CLOCK_SKEW_MS) {
@@ -173,9 +175,11 @@ export function verifySignedLicenseCheck(input: VerifyLicenseCheckInput): Licens
     throw new TypeError('verifySignedLicenseCheck: expected.nonce must match NONCE_PATTERN');
   }
   if (signed === undefined || signed === null) return { ok: false, reason: 'missing_signed' };
-  if (!isRecord(signed) || signed.format !== 1 || typeof signed.key_id !== 'string' || typeof signed.signature !== 'string') {
-    return { ok: false, reason: 'bad_format' };
-  }
+  if (!isRecord(signed) || signed.format !== 1) return { ok: false, reason: 'bad_format' };
+  // Each field is read once, so a getter cannot show one value to the check and another to the use.
+  const keyId = signed.key_id;
+  const signature = signed.signature;
+  if (typeof keyId !== 'string' || typeof signature !== 'string') return { ok: false, reason: 'bad_format' };
   // Work on one private copy, so what is verified is exactly what is returned and a getter or a
   // later mutation by the caller cannot change it in between.
   let payload: LicenseCheckPayload;
@@ -187,9 +191,9 @@ export function verifySignedLicenseCheck(input: VerifyLicenseCheckInput): Licens
   if (licenseCheckPayloadProblem(payload) !== null) return { ok: false, reason: 'bad_format' };
   // The key is looked up at the signing time the payload claims, as for licences: a key is
   // trusted only inside its window, and verification below proves issued_at was not altered.
-  const entry = findKey(keySet, signed.key_id, new Date(parseUtc(payload.issued_at)));
+  const entry = findKey(keySet, keyId, new Date(parseUtc(payload.issued_at)));
   if (!entry) return { ok: false, reason: 'unknown_key' };
-  if (!verifyPayloadSignature(payload, signed.signature, entry.public_key)) {
+  if (!verifyPayloadSignature(payload, signature, entry.public_key)) {
     return { ok: false, reason: 'bad_signature' };
   }
   if (payload.product !== expected.product) return { ok: false, reason: 'wrong_product' };
@@ -198,7 +202,6 @@ export function verifySignedLicenseCheck(input: VerifyLicenseCheckInput): Licens
     return { ok: false, reason: 'wrong_installation' };
   }
   if (payload.nonce !== expected.nonce) return { ok: false, reason: 'wrong_nonce' };
-  const t = now.getTime();
   // Written as positives so that anything odd falls into the rejection, never past it.
   if (!(t >= parseUtc(payload.issued_at) - skew)) return { ok: false, reason: 'not_yet_valid' };
   if (!(t < parseUtc(payload.expires_at) + skew)) return { ok: false, reason: 'expired' };
