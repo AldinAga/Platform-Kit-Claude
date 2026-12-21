@@ -126,6 +126,24 @@ describe('checkLicense', () => {
     }
   });
 
+  it('a stale (authentic, older) set changes nothing: keySet stays set3 and the alarm detail is unknown_key', async () => {
+    const trusted3 = (await walkKeyChain({ start: root, fetchSince: async () => ({ keySets: [set2, set3] }) })).trusted;
+    const k4 = generateSigningKeyPair();
+    const out = await checkLicense({ ...base, keySet: trusted3, request: centre({}, { keyId: 'k4', privateKeyPem: k4.privateKeyPem }), fetchKeys: keysServer([set2]).fetchKeys });
+    expect(out).toMatchObject({ state: 'rejected', reason: 'unknown_key', detail: 'unknown_key' });
+    expect(out.keySet).toBe(trusted3);
+  });
+
+  it('detail tells an outage from an alarm', async () => {
+    const down = await checkLicense({ ...base, request: centre({}, s2), fetchKeys: async () => { throw new Error('down'); } });
+    expect(down).toMatchObject({ reason: 'unknown_key', detail: 'fetch_failed' });
+    const odd = await checkLicense({ ...base, request: centre({}, s2), fetchKeys: async () => 'nope' });
+    expect(odd).toMatchObject({ reason: 'unknown_key', detail: 'fetch_failed' });
+    expect(await checkLicense({ ...base, request: centre({}, s2), fetchKeys: keysServer([]).fetchKeys })).toMatchObject({ detail: 'unknown_key' });
+    expect(await checkLicense({ ...base, request: centre({}, s2) })).toMatchObject({ detail: 'unknown_key' });
+    expect('detail' in (await checkLicense({ ...base, request: centre({ client_id: 'x' }) }))).toBe(false);
+  });
+
   it('fetchKeys is called only for unknown_key', async () => {
     let calls = 0;
     const fetchKeys = async () => (calls++, { keySets: [set2] });
@@ -242,6 +260,13 @@ describe('walkKeyChain', () => {
     expect(r).toMatchObject({ stopped: 'refused', detail: 'bad_signature' });
     expect(r.accepted).toEqual([set2]);
     expect(r.trusted.issued_at).toBe('2026-12-01T00:00:00Z');
+  });
+
+  it('exactly MAX_SETS_PER_PAGE sets are read, one more is a bad response', async () => {
+    const page = (n: number) => [set2, ...Array.from({ length: n - 1 }, () => set3)];
+    const r = await walkKeyChain({ start: root, fetchSince: server([page(MAX_SETS_PER_PAGE)]).fetchSince });
+    expect(r.stopped).not.toBe('bad_response');
+    expect(r.accepted).toEqual([set2, set3]);
   });
 
   it('page size and page count are bounded', async () => {
