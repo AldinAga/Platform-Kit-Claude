@@ -3,6 +3,7 @@ import {
   checkLicense,
   generateSigningKeyPair,
   MAX_KEY_PAGES,
+  MAX_SETS_PER_PAGE,
   parseKeySetsResponse,
   signKeySet,
   signLicenseCheck,
@@ -88,25 +89,76 @@ describe('checkLicense', () => {
     expect(await checkLicense({ ...base, request: centre({ client_id: 'other' }) })).toMatchObject({ state: 'rejected', reason: 'wrong_client' });
   });
 
-  it('rotation: unknown_key triggers one refresh and one re-verification, not a second request', async () => {
+  const keysServer = (sets: unknown[]) => {
+    const asked: string[] = [];
+    return { asked, fetchKeys: async (since: string) => (asked.push(since), { keySets: sets }) };
+  };
+
+  it('rotation: unknown_key walks the chain once and verifies the same answer again, no second request', async () => {
     let requests = 0;
-    let refreshes = 0;
-    const out = await checkLicense({
-      ...base,
-      request: (b) => (requests++, centre({}, s2)(b)),
-      refreshKeys: async () => (refreshes++, (await walkKeyChain({ start: root, fetchSince: async () => ({ keySets: [set2, set3] }) })).trusted),
-    });
+    const k = keysServer([set2, set3]);
+    const out = await checkLicense({ ...base, request: (b) => (requests++, centre({}, s2)(b)), fetchKeys: k.fetchKeys });
     expect(out.state).toBe('active');
     expect(out.keySet.issued_at).toBe('2026-12-10T00:00:00Z');
-    expect([requests, refreshes]).toEqual([1, 1]);
+    expect(requests).toBe(1);
+    expect(k.asked[0]).toBe(root.issued_at);
   });
 
-  it('rotation without refresh, or a refresh that finds nothing, is rejected unknown_key', async () => {
+  it('rotation without fetchKeys, or keys that bring nothing, throw or are not enough: rejected unknown_key, keySet unchanged', async () => {
     expect(await checkLicense({ ...base, request: centre({}, s2) })).toMatchObject({ state: 'rejected', reason: 'unknown_key' });
-    let refreshes = 0;
-    const out = await checkLicense({ ...base, request: centre({}, s2), refreshKeys: async () => (refreshes++, null) });
+    const k = keysServer([]);
+    const out = await checkLicense({ ...base, request: centre({}, s2), fetchKeys: k.fetchKeys });
     expect(out).toMatchObject({ state: 'rejected', reason: 'unknown_key' });
-    expect(refreshes).toBe(1);
+    expect(out.keySet).toBe(root);
+    const failing = await checkLicense({ ...base, request: centre({}, s2), fetchKeys: async () => { throw new Error('down'); } });
+    expect(failing).toMatchObject({ state: 'rejected', reason: 'unknown_key' });
+    expect(failing.keySet).toBe(root);
+  });
+
+  it('the key source cannot replace the root: a rollback, a set from outside the chain, or a set without the signer is not accepted', async () => {
+    const rogue = generateSigningKeyPair();
+    const rogueSet = signKeySet({ type: 'keyset', issued_at: '2026-12-12T00:00:00Z', keys: [entry('k2', rogue.publicKey, '2026-12-01T00:00:00Z', null)] }, { keyId: 'k2', privateKeyPem: rogue.privateKeyPem });
+    const older = signKeySet({ type: 'keyset', issued_at: '2025-06-01T00:00:00Z', keys: [entry('k2', k2.publicKey, '2025-06-01T00:00:00Z', null)] }, s1);
+    for (const sets of [[rogueSet], [older], [set3]]) {
+      const out = await checkLicense({ ...base, request: centre({}, s2), fetchKeys: keysServer(sets).fetchKeys });
+      expect(out).toMatchObject({ state: 'rejected', reason: 'unknown_key' });
+      expect(out.keySet).toBe(root);
+    }
+  });
+
+  it('fetchKeys is called only for unknown_key', async () => {
+    let calls = 0;
+    const fetchKeys = async () => (calls++, { keySets: [set2] });
+    await checkLicense({ ...base, request: centre({}), fetchKeys });
+    await checkLicense({ ...base, request: centre({ client_id: 'other' }), fetchKeys });
+    await checkLicense({ ...base, request: () => Promise.resolve({}), fetchKeys });
+    expect(calls).toBe(0);
+  });
+
+  it('product and installation bindings reach the outcome', async () => {
+    expect(await checkLicense({ ...base, request: centre({ product: 'pos' }) })).toMatchObject({ reason: 'wrong_product' });
+    expect(await checkLicense({ ...base, installationId: 'i-1', request: centre({ installation_id: 'i-2' }) })).toMatchObject({ reason: 'wrong_installation' });
+    expect((await checkLicense({ ...base, installationId: 'i-1', request: centre({}) })).state).toBe('active');
+    // '' is absent: not sent, and the answer must carry null.
+    const seen: Body[] = [];
+    const out = await checkLicense({ ...base, installationId: '', request: (b) => (seen.push(b), centre({})(b)) });
+    expect(out.state).toBe('active');
+    expect('installationId' in seen[0]!).toBe(false);
+  });
+
+  it('skewMs is passed on', async () => {
+    const late = () => new Date('2026-12-21T10:12:00.000Z'); // 2 minutes past expires_at
+    expect((await checkLicense({ ...base, request: centre({}), now: late })).state).toBe('active');
+    expect(await checkLicense({ ...base, request: centre({}), now: late, skewMs: 0 })).toMatchObject({ reason: 'expired' });
+  });
+
+  it('a bad configuration throws TypeError before any request, so it is never read as an outage', async () => {
+    let requests = 0;
+    const request = (b: Body) => (requests++, centre({})(b));
+    for (const bad of [{ skewMs: 300001 }, { skewMs: -1 }, { skewMs: 1.5 }, { now: () => new Date(NaN) }, { now: () => 'x' as never }, { product: '' }, { clientId: '' }]) {
+      await expect(checkLicense({ ...base, request, ...bad })).rejects.toThrow(/^checkLicense: /);
+    }
+    expect(requests).toBe(0);
   });
 
   it('a transport error propagates: an unreachable centre is not an answer', async () => {
@@ -162,7 +214,7 @@ describe('walkKeyChain', () => {
     expect(r.stopped).toBe('refused');
     expect(r.accepted).toEqual([]);
     expect(r.trusted).toBe(root);
-    const forged = { ...set2, signature: set2.signature.slice(0, -2) + 'AA' };
+    const forged = { ...set2, signature: (set2.signature[0] === 'A' ? 'B' : 'A') + set2.signature.slice(1) };
     const r2 = await walkKeyChain({ start: root, fetchSince: server([[forged]]).fetchSince });
     expect(r2).toMatchObject({ stopped: 'refused', detail: 'bad_signature' });
   });
@@ -172,6 +224,7 @@ describe('walkKeyChain', () => {
     const r = await walkKeyChain({ start: root, fetchSince: async () => { if (n++ === 0) return { keySets: [set2] }; throw new Error('timeout'); } });
     expect(r).toMatchObject({ stopped: 'fetch_failed', detail: 'timeout' });
     expect(r.accepted).toEqual([set2]);
+    expect(r.trusted.issued_at).toBe('2026-12-01T00:00:00Z');
     expect((await walkKeyChain({ start: root, fetchSince: async () => 'nope' })).stopped).toBe('bad_response');
   });
 
@@ -181,6 +234,36 @@ describe('walkKeyChain', () => {
     expect(r.stopped).toBe('page_limit');
     expect(s.asked).toHaveLength(2);
     expect(MAX_KEY_PAGES).toBe(10);
+  });
+
+  it('keeps what chained when a later set in the same page is forged', async () => {
+    const forged3 = { ...set3, signature: (set3.signature[0] === 'A' ? 'B' : 'A') + set3.signature.slice(1) };
+    const r = await walkKeyChain({ start: root, fetchSince: server([[set2, forged3]]).fetchSince });
+    expect(r).toMatchObject({ stopped: 'refused', detail: 'bad_signature' });
+    expect(r.accepted).toEqual([set2]);
+    expect(r.trusted.issued_at).toBe('2026-12-01T00:00:00Z');
+  });
+
+  it('page size and page count are bounded', async () => {
+    expect((await walkKeyChain({ start: root, fetchSince: server([Array.from({ length: MAX_SETS_PER_PAGE + 1 }, () => set2)]).fetchSince })).stopped).toBe('bad_response');
+    // A chain of 12 sets, each signed by the previous key: the default stops at 10 pages.
+    const pairs = Array.from({ length: 12 }, () => generateSigningKeyPair());
+    const chainStart: KeySet = { issued_at: '2026-01-01T00:00:00Z', keys: [entry('c0', pairs[0]!.publicKey, '2026-01-01T00:00:00Z', null)] };
+    const chain = pairs.slice(1).map((pair, i) =>
+      signKeySet({ type: 'keyset', issued_at: `2026-02-${String(i + 1).padStart(2, '0')}T00:00:00Z`, keys: [entry(`c${i + 1}`, pair.publicKey, '2026-01-01T00:00:00Z', null)] }, { keyId: `c${i}`, privateKeyPem: pairs[i]!.privateKeyPem }),
+    );
+    const onePerPage = () => {
+      let i = 0;
+      return async () => ({ keySets: [chain[i++]] });
+    };
+    const def = await walkKeyChain({ start: chainStart, fetchSince: onePerPage() });
+    expect(def.stopped).toBe('page_limit');
+    expect(def.accepted).toHaveLength(MAX_KEY_PAGES);
+    const inf = await walkKeyChain({ start: chainStart, maxPages: Infinity, fetchSince: onePerPage() });
+    expect(inf.accepted).toHaveLength(MAX_KEY_PAGES);
+    const zero = await walkKeyChain({ start: chainStart, maxPages: 0, fetchSince: onePerPage() });
+    expect(zero.accepted).toHaveLength(1);
+    await expect(walkKeyChain({ start: chainStart, maxPages: NaN, fetchSince: onePerPage() })).rejects.toThrow(TypeError);
   });
 
   it('a corrupt trusted start is a refusal, not a throw', async () => {

@@ -113,11 +113,14 @@ const out = await checkLicense({
   product: 'hotel', clientId, installationId,
   keySet: trusted,                       // trenutno poverenje
   request: (body) => postJson('/v1/licenses/check', body),
-  refreshKeys: async () => (await walkKeyChain({ start: trusted, fetchSince: getKeys })).trusted,
+  fetchKeys: (since) => getJson(`/v1/keys?since=${encodeURIComponent(since)}`),   // za rotaciju ključeva
 });
-// out.state: 'active' | 'inactive' | 'outage' | 'rejected'; out.keySet sačuvati ako se promenio
+// out.state: 'active' | 'inactive' | 'outage' | 'rejected'
 ```
 
 Module i limite uzimati samo iz `out.payload` kad je `state === 'active'`. `outage` i `rejected` ne znače
-ni da licenca važi ni da ne važi: zadržati poslednje poznato stanje. Bacanje iz `request` znači da centar nije dostupan.
+ni da licenca važi ni da ne važi: zadržati poslednje poznato stanje. `request` mora da baci grešku na svaki ne-2xx odgovor, sa klasom statusa
+(401/403 alarm, 429 čekanje, 5xx ispad); inače se telo greške čita kao `rejected: missing_signed`. Loša konfiguracija (`skewMs`, `now`,
+prazan `product`) baca `TypeError` pre zahteva. Lanac ključeva ide samo napred kroz `acceptKeySet`, pa `fetchKeys` ne može da zameni koren.
+`out.keySet` sačuvati samo ako mu je `issued_at` noviji od sačuvanog (konkurentni pozivi).
 Testovi simuliraju Centralni admin po `docs/contracts/signed-license-check.md` (ne žive snimke odgovora).

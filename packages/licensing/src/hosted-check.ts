@@ -9,10 +9,13 @@ import { acceptKeySet } from './keyset.js';
 import type { KeySet } from './keyset.js';
 import { verifySignedLicenseCheck } from './license-check.js';
 import type { LicenseCheckPayload, LicenseCheckRejection } from './license-check.js';
-import { isRecord } from './validate.js';
+import { MAX_CLOCK_SKEW_MS } from './request-signature.js';
+import { isNonNegativeSafeInteger, isRecord } from './validate.js';
 
 /** Upper bound on `GET /v1/keys?since=` pages walked in one go. */
 export const MAX_KEY_PAGES = 10;
+/** Sets read from one page; a longer page is a bad response, not a reason to copy without limit. */
+export const MAX_SETS_PER_PAGE = 100;
 
 /**
  * The key sets in a `GET /v1/keys` body: `{ keySets: [...] }` for `?since=`, or one bare signed
@@ -61,7 +64,11 @@ export async function walkKeyChain(input: {
 }): Promise<KeyChainResult> {
   let trusted = input.start;
   const accepted: unknown[] = [];
-  const pages = input.maxPages ?? MAX_KEY_PAGES;
+  if (input.maxPages !== undefined && (typeof input.maxPages !== 'number' || Number.isNaN(input.maxPages))) {
+    throw new TypeError('walkKeyChain: maxPages must be a number');
+  }
+  // 0, negative and Infinity are clamped: at least one page, never more than MAX_KEY_PAGES.
+  const pages = Math.min(Math.max(1, Math.floor(input.maxPages ?? MAX_KEY_PAGES)), MAX_KEY_PAGES);
   for (let page = 0; page < pages; page++) {
     let sets: unknown[] | null;
     try {
@@ -69,7 +76,7 @@ export async function walkKeyChain(input: {
     } catch (e) {
       return { trusted, accepted, stopped: 'fetch_failed', detail: (e as Error)?.message };
     }
-    if (!sets) return { trusted, accepted, stopped: 'bad_response' };
+    if (!sets || sets.length > MAX_SETS_PER_PAGE) return { trusted, accepted, stopped: 'bad_response' };
     let progressed = false;
     for (const set of sets) {
       const step = acceptNext(set, trusted);
@@ -99,46 +106,66 @@ export type LicenseCheckOutcome =
 
 export interface CheckLicenseInput {
   /**
-   * Sends POST /v1/licenses/check with this body and returns the parsed JSON of the answer. Auth,
-   * TLS, timeout and errors are the caller's: a throw propagates (an unreachable centre is not an
-   * answer). Parse the JSON with the JSON of your own realm (res.text() then JSON.parse).
+   * Sends POST /v1/licenses/check with this body and returns the parsed JSON of the answer.
+   * Auth, TLS and timeout are the caller's. It MUST throw on a non-2xx answer, with the status
+   * class the caller can tell apart (401/403 is an alarm, 429 a back-off, 5xx an outage): an error
+   * body returned as the answer would be read as `rejected: missing_signed`. A throw propagates.
+   * Parse the JSON with the JSON of your own realm (res.text() then JSON.parse).
    */
   request: (body: { clientId: string; installationId?: string; nonce: string }) => Promise<unknown>;
-  /** The key set trusted now. The one used is returned in the outcome, to store if it changed. */
+  /** The key set trusted now. */
   keySet: KeySet;
   product: string;
   clientId: string;
+  /** Empty string is the same as absent. */
   installationId?: string | null;
-  /** Called after the answer arrives. Defaults to the system clock. */
+  /** Called after the answer arrives (and once before the request, to refuse a bad clock early). Defaults to the system clock. */
   now?: () => Date;
   /**
-   * After an `unknown_key` (a rotation the caller has not seen): refetch and accept the key sets
-   * (walkKeyChain) and return the new trusted set, or null. The check is verified once more with
-   * it; the answer is not requested again.
+   * After an `unknown_key` (a rotation not seen yet): returns the body of `GET /v1/keys?since=`.
+   * The sets are walked and accepted with acceptKeySet from `keySet` (walkKeyChain), so the trust
+   * only moves forward along the signed chain; the check is then verified once more with the
+   * result. The answer is not requested again.
    */
-  refreshKeys?: () => Promise<KeySet | null>;
+  fetchKeys?: (since: string) => Promise<unknown>;
   skewMs?: number;
 }
 
+const checkTypeError = (message: string) => new TypeError(`checkLicense: ${message}`);
+
 /**
  * One licence check: fresh nonce, request, verify, classify. Everything comes from the signed
- * payload; the unsigned top-level fields of the answer are never read.
+ * payload; the unsigned top-level fields of the answer are never read. A bad configuration
+ * (`now`, `skewMs`, empty product or client) throws TypeError before any request, so it cannot be
+ * read as an outage. The returned `keySet` is either the input or a strictly newer accepted one:
+ * store it only if its issued_at is newer than what is stored (concurrent calls).
  */
 export async function checkLicense(input: CheckLicenseInput): Promise<LicenseCheckOutcome> {
+  const clock = input.now ?? (() => new Date());
+  try {
+    if (Number.isNaN(Date.prototype.getTime.call(clock()))) throw new Error();
+  } catch {
+    throw checkTypeError('now must return a valid Date');
+  }
+  if (input.skewMs !== undefined && (!isNonNegativeSafeInteger(input.skewMs) || input.skewMs > MAX_CLOCK_SKEW_MS)) {
+    throw checkTypeError('skewMs must be an integer from 0 to MAX_CLOCK_SKEW_MS');
+  }
+  if (!input.product || !input.clientId) throw checkTypeError('product and clientId are required');
+  const installationId = input.installationId || null;
   const nonce = toBase64Url(randomBytes(16));
   const body: { clientId: string; installationId?: string; nonce: string } = { clientId: input.clientId, nonce };
-  if (input.installationId) body.installationId = input.installationId;
+  if (installationId) body.installationId = installationId;
   const answer = await input.request(body);
   const signed = isRecord(answer) ? answer.signed : undefined;
-  const expected = { product: input.product, clientId: input.clientId, installationId: input.installationId ?? null, nonce };
-  const now = (input.now ?? (() => new Date()))();
+  const expected = { product: input.product, clientId: input.clientId, installationId, nonce };
+  const now = clock();
   let keySet = input.keySet;
   const verify = () => verifySignedLicenseCheck({ signed, keySet, expected, now, skewMs: input.skewMs });
   let verdict = verify();
-  if (!verdict.ok && verdict.reason === 'unknown_key' && input.refreshKeys) {
-    const fresh = await input.refreshKeys();
-    if (fresh) {
-      keySet = fresh;
+  if (!verdict.ok && verdict.reason === 'unknown_key' && input.fetchKeys) {
+    const walked = await walkKeyChain({ start: keySet, fetchSince: input.fetchKeys });
+    if (walked.accepted.length > 0) {
+      keySet = walked.trusted;
       verdict = verify();
     }
   }
