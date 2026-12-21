@@ -91,6 +91,15 @@ describe('verifySignedLicenseCheck', () => {
     expect(() => run(new Date(NaN))).toThrow(/invalid Date/);
     expect(() => run(new Date(undefined as never))).toThrow(TypeError);
     expect(() => run({ getTime: () => now.getTime() } as never)).toThrow(TypeError);
+    class Broken extends Date {}
+    expect(() => run(new Broken(NaN))).toThrow(/invalid Date/);
+    // A subclass cannot feed the check a different time than the real one.
+    class Liar extends Date {
+      override getTime(): number {
+        return NaN;
+      }
+    }
+    expect(run(new Liar(now.getTime())).ok).toBe(true);
     for (const bad of [NaN, Infinity, -1, 1.5, '300000', 300_001, 300_000_000, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]) {
       expect(() => run(now, bad)).toThrow(/skewMs/);
     }
@@ -142,3 +151,37 @@ describe('verifySignedLicenseCheck', () => {
     expect(verifySignedLicenseCheck({ signed, keySet: accepted.keySet, expected, now }).ok).toBe(true);
   });
 });
+
+describe('single reads (getters cannot show the check one value and the use another)', () => {
+  it('signLicenseCheck signs exactly what it validated', () => {
+    const { signer, keySet } = setup();
+    let reads = 0;
+    const suspended = {
+      ...payload,
+      result: 'suspended',
+      subscription_status: null,
+      current_period_end: null,
+      grace_until: null,
+      limits: {},
+    } as Record<string, unknown>;
+    // First read: valid for a suspended answer. Any later read: modules on a suspended answer.
+    Object.defineProperty(suspended, 'modules', { enumerable: true, get: () => (reads++ === 0 ? [] : ['pos']) });
+    const env = signLicenseCheck(suspended as never, signer);
+    expect(env.payload.modules).toEqual([]);
+    expect(reads).toBe(1);
+    expect(verifySignedLicenseCheck({ signed: env, keySet, expected, now }).ok).toBe(true);
+  });
+
+  it('verifySignedLicenseCheck reads key_id and signature once', () => {
+    const { signer, keySet } = setup();
+    const real = signLicenseCheck(payload, signer);
+    const counts = { key_id: 0, signature: 0 };
+    const signed = { format: 1, payload: real.payload } as Record<string, unknown>;
+    // Valid on the first read, hostile on any later one.
+    Object.defineProperty(signed, 'key_id', { get: () => (counts.key_id++ === 0 ? real.key_id : 7) });
+    Object.defineProperty(signed, 'signature', { get: () => (counts.signature++ === 0 ? real.signature : 7) });
+    expect(verifySignedLicenseCheck({ signed, keySet, expected, now }).ok).toBe(true);
+    expect(counts).toEqual({ key_id: 1, signature: 1 });
+  });
+});
+

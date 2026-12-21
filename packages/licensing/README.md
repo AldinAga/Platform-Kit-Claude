@@ -60,17 +60,45 @@ Test sa neizmenjenim kodom prolazi (43 slučaja).
 | zaštita od starijeg skupa ključeva | `keyset.ts` `acceptKeySet` | 1 |
 | provera potpisa skupa ključeva | `keyset.ts` `acceptKeySet` | 1 |
 | prihvaćeni skup spaja umesto da zameni (nema opoziva) | `keyset.ts` `acceptKeySet` | 3 |
-| potpis odgovora provere nije proveren | `license-check.ts` | 6 |
-| ključ se traži po `now`, ne po `issued_at` | `license-check.ts` | 4 |
-| vezivanje za proizvod / klijenta / instalaciju / nonce | `license-check.ts` | 4 / 4 / 6 / 5 |
-| istek odgovora ili njegova granica uklonjeni | `license-check.ts` | 6 |
-| skew koji zadaje pozivalac se ignoriše (istek / izdavanje) | `license-check.ts` | 4 / 3 |
-| nepostojeći `signed` ne odbija se | `license-check.ts` | 3 |
-| nonce zahteva nije obavezan | `license-check.ts` | 1 |
-| nevažeći `now` ili `skewMs` ne baca grešku | `license-check.ts` | 1 / 1 |
-| `skewMs` veći od 5 minuta se prihvata | `license-check.ts` | 2 |
-| pravila među poljima (status, moduli, limiti, datumi, `error_code`) i nepoznat `result` | `license-check.ts` | 2 do 4 svako (ugovor: 1 slučaj sa 10 kontradikcija, ostalo vektori) |
-| tip, format, rok trajanja, `expires_at` pre ili jednak `issued_at` | `license-check.ts` | 2 do 3 (uglavnom vektori) |
+
+#### Mutacije u `license-check.ts` (pali slučajevi po vrsti testa)
+
+| Uklonjena ili pokvarena provera | ugovor | vektori | unit |
+| --- | --- | --- | --- |
+| potpis odgovora nije proveren | 2 | 4 | 0 |
+| ključ se traži po `now`, ne po `issued_at` | 1 | 3 | 1 |
+| vezivanje za proizvod | 1 | 3 | 0 |
+| vezivanje za klijenta | 1 | 3 | 0 |
+| vezivanje za instalaciju | 1 | 5 | 0 |
+| vezivanje za nonce | 1 | 4 | 0 |
+| `not_yet_valid` uklonjen | 2 | 3 | 0 |
+| istek uklonjen | 2 | 4 | 0 |
+| granica isteka za jedan | 2 | 4 | 0 |
+| skew pozivaoca ignorisan (istek) | 1 | 3 | 0 |
+| skew pozivaoca ignorisan (izdavanje) | 1 | 2 | 0 |
+| nepostojeći `signed` ne odbija se | 1 | 2 | 1 |
+| format ili tip omotnice ne proveravaju se | 1 | 2 | 0 |
+| `type` payload-a ne proverava se | 0 | 3 | 1 |
+| rok duži od 10 minuta | 1 | 2 | 1 |
+| `expires_at` jednak `issued_at` | 0 | 2 | 0 |
+| status pretplate van dozvoljenih | 0 | 2 | 0 |
+| nonce zahteva nije obavezan | 1 | 0 | 1 |
+| nevažeći `now` ne baca grešku | 1 | 0 | 1 |
+| nevažeći `skewMs` ne baca grešku | 1 | 0 | 1 |
+| `skewMs` veći od 5 minuta | 1 | 0 | 1 |
+| pravilo: aktivan bez statusa | 1 | 2 | 0 |
+| pravilo: ne-aktivan sa statusom | 1 | 2 | 0 |
+| pravilo: ne-aktivan sa modulima | 1 | 2 | 1 |
+| pravilo: ne-aktivan sa limitima | 1 | 2 | 0 |
+| pravilo: datumi među poljima | 1 | 3 | 0 |
+| pravilo: `error_code` | 1 | 3 | 0 |
+| nepoznat `result` prihvaćen | 1 | 2 | 1 |
+| potpisnik ne kopira payload pre validacije | 0 | 0 | 2 |
+| payload se ne kopira (deli referencu) | 0 | 0 | 1 |
+| `key_id` ili `signature` se čitaju dvaput | 0 | 0 | 1 |
+| `now` se čita preko `getTime` objekta | 0 | 0 | 1 |
+
+Nula u koloni znači da tu vrstu testa mutacija ne hvata; svaka mutacija pada u bar jednoj koloni.
 
 ### Potpisana provera licence (od 0.5.0)
 

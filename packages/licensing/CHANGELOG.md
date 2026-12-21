@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- `signLicenseCheck` copies the payload before validating it and signs the copy; `verifySignedLicenseCheck` reads `key_id`, `signature` and `now` once (`now` through `Date.prototype.getTime`, so a lying subclass or a getter cannot change what is checked). No format change.
+
 ## 0.5.0
 
 - Added `signLicenseCheck` and `verifySignedLicenseCheck` for the signed answer of `POST /v1/licenses/check`
