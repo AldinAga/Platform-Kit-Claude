@@ -6,6 +6,8 @@
 
 ## 0.6.0
 
+Skipped: tagged and hashed, but no consumer uses it; use 0.6.1.
+
 Additive: nothing existing changed. Built from the POS gateway's licence client and the hotel hub's key chain, so they can drop their copies later (separate PRs).
 
 - `checkLicense({ request, keySet, product, clientId, installationId?, now?, fetchKeys?, skewMs? })`: one licence check. Fresh nonce, your `request` callback does the HTTP, the answer is verified with `verifySignedLicenseCheck`; on `unknown_key` it walks `fetchKeys` (`GET /v1/keys?since=`) through `walkKeyChain`, so trust only moves forward along the signed chain, and verifies the same answer again (no second request). Returns `active`, `inactive` (expired, suspended, none), `outage` (result error) or `rejected` with the reason, plus the key set used. A transport error propagates (`request` must throw on non-2xx). A bad `now`, `skewMs`, `product` or `clientId` throws `TypeError` before any request; an empty `installationId` is absent.
