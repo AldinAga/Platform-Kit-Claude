@@ -1,0 +1,144 @@
+import { runInNewContext } from 'node:vm';
+import { describe, expect, it } from 'vitest';
+import {
+  acceptKeySet,
+  generateSigningKeyPair,
+  signKeySet,
+  signLicenseCheck,
+  verifySignedLicenseCheck,
+  type KeySet,
+  type LicenseCheckPayload,
+} from './index.js';
+
+const NONCE = 'AbCdEfGhIjKlMnOp0123';
+const payload: LicenseCheckPayload = {
+  type: 'license_check',
+  product: 'hotel',
+  client_id: 'c-1',
+  installation_id: null,
+  nonce: NONCE,
+  result: 'active',
+  subscription_status: 'active',
+  modules: ['pos'],
+  limits: { rooms: 10 },
+  current_period_end: '2026-12-31T00:00:00.000Z',
+  grace_until: '2027-01-07T00:00:00.000Z',
+  error_code: null,
+  issued_at: '2026-12-21T10:00:00.000Z',
+  expires_at: '2026-12-21T10:10:00.000Z',
+};
+const now = new Date('2026-12-21T10:01:00.000Z');
+const expected = { product: 'hotel', clientId: 'c-1', nonce: NONCE };
+
+function setup() {
+  const k = generateSigningKeyPair();
+  const signer = { keyId: 'k1', privateKeyPem: k.privateKeyPem };
+  const keySet: KeySet = {
+    issued_at: '2026-01-01T00:00:00Z',
+    keys: [{ key_id: 'k1', public_key: k.publicKey, active_from: '2026-01-01T00:00:00Z', active_until: null }],
+  };
+  return { signer, keySet };
+}
+
+describe('signLicenseCheck', () => {
+  it('refuses a payload the hubs would reject', () => {
+    const { signer } = setup();
+    expect(() => signLicenseCheck({ ...payload, expires_at: '2026-12-21T10:10:01.000Z' }, signer)).toThrow(/10 minutes/);
+    expect(() => signLicenseCheck({ ...payload, type: 'license' } as never, signer)).toThrow(/license_check/);
+    expect(() => signLicenseCheck({ ...payload, result: 'x' } as never, signer)).toThrow(/result/);
+    const suspended = { ...payload, result: 'suspended' as const, subscription_status: null, current_period_end: null, grace_until: null, limits: {} };
+    expect(() => signLicenseCheck(suspended, signer)).toThrow(/modules/);
+    expect(() => signLicenseCheck({ ...suspended, modules: [] }, signer)).not.toThrow();
+    // Unknown result with everything else valid for a non-active answer: only `result` can reject it.
+    expect(() => signLicenseCheck({ ...suspended, modules: [], result: 'maybe' } as never, signer)).toThrow(/result/);
+    // The envelope shares no object with the caller's payload.
+    const env = signLicenseCheck(payload, signer);
+    expect(env.payload).not.toBe(payload);
+    expect(env.payload.modules).not.toBe(payload.modules);
+  });
+});
+
+describe('verifySignedLicenseCheck', () => {
+  it('accepts what signLicenseCheck produced and returns its payload', () => {
+    const { signer, keySet } = setup();
+    const signed = signLicenseCheck(payload, signer);
+    expect(verifySignedLicenseCheck({ signed, keySet, expected, now })).toEqual({ ok: true, payload });
+  });
+
+  it('throws when the caller sent no valid nonce: replay protection is not optional', () => {
+    const { signer, keySet } = setup();
+    const signed = signLicenseCheck(payload, signer);
+    expect(() => verifySignedLicenseCheck({ signed, keySet, expected: { ...expected, nonce: 'short' }, now })).toThrow(TypeError);
+  });
+
+  it('rejects hostile shapes without throwing, with the exact reason', () => {
+    const { keySet } = setup();
+    const reason = (signed: unknown) => verifySignedLicenseCheck({ signed, keySet, expected, now });
+    expect(reason(undefined)).toEqual({ ok: false, reason: 'missing_signed' });
+    expect(reason(null)).toEqual({ ok: false, reason: 'missing_signed' });
+    for (const signed of [7, 'x', [], {}, { format: 1, key_id: 'k1', payload: {}, signature: 's' }, { format: 1, key_id: 'k1', payload, signature: 5 }]) {
+      expect(reason(signed)).toEqual({ ok: false, reason: 'bad_format' });
+    }
+    // A payload that cannot be copied (a function value) is hostile too, not a crash.
+    expect(reason({ format: 1, key_id: 'k1', payload: { fn: () => 1 }, signature: 's' })).toEqual({ ok: false, reason: 'bad_format' });
+  });
+
+  it('throws on a clock or skew that would switch the time checks off', () => {
+    const { signer, keySet } = setup();
+    const signed = signLicenseCheck(payload, signer);
+    const run = (n: Date, skewMs?: unknown) =>
+      verifySignedLicenseCheck({ signed, keySet, expected, now: n, skewMs: skewMs as number });
+    expect(() => run(new Date(NaN))).toThrow(/invalid Date/);
+    expect(() => run(new Date(undefined as never))).toThrow(TypeError);
+    expect(() => run({ getTime: () => now.getTime() } as never)).toThrow(TypeError);
+    for (const bad of [NaN, Infinity, -1, 1.5, '300000', 300_001, 300_000_000, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => run(now, bad)).toThrow(/skewMs/);
+    }
+    expect(run(now, 300_000).ok).toBe(true); // the contract's own skew is the largest accepted
+    // A Date from another realm is a valid clock.
+    expect(run(runInNewContext(`new Date(${now.getTime()})`) as Date).ok).toBe(true);
+    // A skewMs of 0 is a legitimate setting.
+    expect(run(now, 0).ok).toBe(true);
+  });
+
+  it('does not read the input twice: the result is a private copy of what was verified', () => {
+    const { signer, keySet } = setup();
+    const signed = signLicenseCheck(payload, signer);
+    const r = verifySignedLicenseCheck({ signed, keySet, expected, now });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.payload).not.toBe(signed.payload);
+    expect(r.payload.modules).not.toBe(signed.payload.modules);
+    signed.payload.modules.push('hacked'); // caller mutates its own object afterwards
+    expect(r.payload.modules).toEqual(['pos']);
+    // Verified bytes are the returned bytes: a payload that changes between reads is not accepted.
+    let reads = 0;
+    const flapping = { ...signLicenseCheck(payload, signer) } as { payload: unknown };
+    const real = flapping.payload;
+    Object.defineProperty(flapping, 'payload', { get: () => (reads++ === 0 ? real : { ...(real as object), result: 'none' }) });
+    expect(verifySignedLicenseCheck({ signed: flapping, keySet, expected, now }).ok).toBe(true);
+    expect(reads).toBe(1);
+  });
+
+  it('after a rotation: unknown_key, then accepts once the new key set is taken', () => {
+    const old = setup();
+    const next = generateSigningKeyPair();
+    const set2 = signKeySet(
+      {
+        type: 'keyset',
+        issued_at: '2026-12-01T00:00:00Z',
+        keys: [
+          { key_id: 'k1', public_key: old.keySet.keys[0]!.public_key, active_from: '2026-01-01T00:00:00Z', active_until: '2026-12-15T00:00:00Z' },
+          { key_id: 'k2', public_key: next.publicKey, active_from: '2026-12-01T00:00:00Z', active_until: null },
+        ],
+      },
+      old.signer
+    );
+    const signed = signLicenseCheck(payload, { keyId: 'k2', privateKeyPem: next.privateKeyPem });
+    // The hub still holds the pinned set: it must refetch, not guess.
+    expect(verifySignedLicenseCheck({ signed, keySet: old.keySet, expected, now })).toEqual({ ok: false, reason: 'unknown_key' });
+    const accepted = acceptKeySet(set2, old.keySet);
+    if (!accepted.ok) throw new Error('rotation set was rejected');
+    expect(verifySignedLicenseCheck({ signed, keySet: accepted.keySet, expected, now }).ok).toBe(true);
+  });
+});

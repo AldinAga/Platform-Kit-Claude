@@ -1,0 +1,206 @@
+import { findKey } from './keyset.js';
+import type { KeySet } from './keyset.js';
+import { MAX_CLOCK_SKEW_MS, NONCE_PATTERN } from './request-signature.js';
+import { signPayload, verifyPayloadSignature } from './signing.js';
+import { parseUtc } from './timestamp.js';
+import type { Signer } from './types.js';
+import { isNonNegativeSafeInteger, isRecord } from './validate.js';
+
+// The signed answer of POST /v1/licenses/check (Admin Panel docs/contracts/signed-license-check.md).
+// It shares the licence envelope and signing keys, so `type` keeps its signature from being
+// reused as a licence or a key set.
+
+/** Longest lifetime a signed check may claim: issued_at + 10 minutes. */
+export const CHECK_MAX_AGE_MS = 600_000;
+
+export type CheckResult = 'active' | 'expired' | 'suspended' | 'none' | 'error';
+const RESULTS = ['active', 'expired', 'suspended', 'none', 'error'] as const satisfies readonly CheckResult[];
+const CHECK_STATUSES = ['trial', 'active', 'past_due'] as const;
+
+export interface LicenseCheckPayload {
+  type: 'license_check';
+  product: string;
+  client_id: string;
+  installation_id: string | null;
+  nonce: string | null;
+  result: CheckResult;
+  /** trial, active or past_due when result is active, else null. */
+  subscription_status: (typeof CHECK_STATUSES)[number] | null;
+  modules: string[];
+  /** A limit the plan does not carry is absent; null means unlimited. */
+  limits: Record<string, number | null>;
+  current_period_end: string | null;
+  grace_until: string | null;
+  error_code: string | null;
+  issued_at: string;
+  expires_at: string;
+}
+
+export interface LicenseCheckEnvelope {
+  format: 1;
+  key_id: string;
+  payload: LicenseCheckPayload;
+  signature: string;
+}
+
+const nullableString = (v: unknown): boolean => v === null || typeof v === 'string';
+const nullableUtc = (v: unknown): boolean => v === null || (typeof v === 'string' && !Number.isNaN(parseUtc(v)));
+
+/** Structural rules shared by the signer (throws) and the verifier (returns a reason). */
+export function licenseCheckPayloadProblem(v: unknown): string | null {
+  if (!isRecord(v)) return 'payload is not an object';
+  if (v.type !== 'license_check') return 'payload.type is not "license_check"';
+  for (const k of ['product', 'client_id']) {
+    if (typeof v[k] !== 'string') return `payload.${k} is not a string`;
+  }
+  for (const k of ['installation_id', 'nonce', 'error_code']) {
+    if (!nullableString(v[k])) return `payload.${k} is neither null nor a string`;
+  }
+  if (typeof v.result !== 'string' || !(RESULTS as readonly string[]).includes(v.result)) {
+    return 'payload.result is not a known result';
+  }
+  if (
+    v.subscription_status !== null &&
+    (typeof v.subscription_status !== 'string' ||
+      !(CHECK_STATUSES as readonly string[]).includes(v.subscription_status))
+  ) {
+    return 'payload.subscription_status is not null, trial, active or past_due';
+  }
+  if (!Array.isArray(v.modules) || !v.modules.every((m) => typeof m === 'string')) {
+    return 'payload.modules is not an array of strings';
+  }
+  if (!isRecord(v.limits)) return 'payload.limits is not an object';
+  if (!Object.values(v.limits).every((n) => n === null || isNonNegativeSafeInteger(n))) {
+    return 'payload.limits has a value that is neither null nor a non-negative safe integer';
+  }
+  for (const k of ['current_period_end', 'grace_until']) {
+    if (!nullableUtc(v[k])) return `payload.${k} is neither null nor a UTC timestamp`;
+  }
+  for (const k of ['issued_at', 'expires_at']) {
+    if (typeof v[k] !== 'string' || Number.isNaN(parseUtc(v[k] as string))) {
+      return `payload.${k} is not a UTC timestamp`;
+    }
+  }
+  // Rules between fields (contract table): everything but the result and the lifetime is
+  // "empty / null" unless the result says otherwise, so a signed answer cannot say
+  // "suspended" and still carry modules.
+  if (v.result === 'active') {
+    if (v.subscription_status === null) return 'payload.subscription_status is null although result is active';
+  } else {
+    if (v.subscription_status !== null) return 'payload.subscription_status is set although result is not active';
+    if (v.modules.length > 0) return 'payload.modules is not empty although result is not active';
+    if (Object.keys(v.limits).length > 0) return 'payload.limits is not empty although result is not active';
+  }
+  const hasDates = v.result === 'active' || v.result === 'expired';
+  for (const k of ['current_period_end', 'grace_until']) {
+    if (hasDates !== (v[k] !== null)) {
+      return `payload.${k} must be ${hasDates ? 'set' : 'null'} when result is ${String(v.result)}`;
+    }
+  }
+  if ((v.result === 'error') !== (v.error_code !== null)) {
+    return 'payload.error_code must be set when result is error, and null otherwise';
+  }
+  const issued = parseUtc(v.issued_at as string);
+  const expires = parseUtc(v.expires_at as string);
+  if (expires <= issued) return 'payload.expires_at is not after issued_at';
+  if (expires - issued > CHECK_MAX_AGE_MS) return 'payload.expires_at is more than 10 minutes after issued_at';
+  return null;
+}
+
+/**
+ * Signs a licence-check answer after the structural rules every hub applies, throwing TypeError
+ * otherwise, so the Admin Panel cannot sign an answer the hubs would reject.
+ */
+export function signLicenseCheck(payload: LicenseCheckPayload, signer: Signer): LicenseCheckEnvelope {
+  const problem = licenseCheckPayloadProblem(payload);
+  if (problem) throw new TypeError(`signLicenseCheck: ${problem}`);
+  // A copy, so the returned envelope shares no object with the caller's payload.
+  return signPayload(structuredClone(payload), signer);
+}
+
+export type LicenseCheckRejection =
+  | 'missing_signed'
+  | 'bad_format'
+  | 'unknown_key'
+  | 'bad_signature'
+  | 'wrong_product'
+  | 'wrong_client'
+  | 'wrong_installation'
+  | 'wrong_nonce'
+  | 'not_yet_valid'
+  | 'expired';
+
+export type LicenseCheckVerdict =
+  | { ok: true; payload: LicenseCheckPayload }
+  | { ok: false; reason: LicenseCheckRejection };
+
+export interface VerifyLicenseCheckInput {
+  /** The response's `signed` field, as received. Undefined when the response had none. */
+  signed: unknown;
+  /** The key set the hub trusts (pinned root, later sets via acceptKeySet). */
+  keySet: KeySet;
+  /** What the hub asked. `nonce` is the fresh random value sent with this request. */
+  expected: { product: string; clientId: string; installationId?: string | null; nonce: string };
+  now: Date;
+  /** Defaults to MAX_CLOCK_SKEW_MS (5 minutes), which is also the largest value accepted. */
+  skewMs?: number;
+}
+
+/**
+ * Verifies the `signed` field of a licence check. `ok: true` means the answer is genuine, fresh and
+ * about this request. It does NOT mean licensed: the caller must still require
+ * `payload.result === 'active'` before it grants any module. Fail closed: the caller must grant nothing on
+ * `ok: false` and must take result, modules, limits and dates from `payload`, never from the
+ * unsigned top-level fields. `unknown_key` after a rotation means: refetch the key set, accept it
+ * with acceptKeySet and call again once. Never throws on hostile `signed`; throws TypeError for a
+ * programming error: an invalid `now`, a `skewMs` that is not a non-negative safe integer, or an
+ * `expected.nonce` that is not a valid nonce (a hub that sends none accepts replays).
+ */
+export function verifySignedLicenseCheck(input: VerifyLicenseCheckInput): LicenseCheckVerdict {
+  const { signed, keySet, expected, now } = input;
+  // Programming errors throw, as in evaluateLicense: an invalid clock or skew must not turn into
+  // "no time check" (NaN makes every comparison false).
+  // toString, not instanceof: a Date from another realm (vm, jsdom) is a valid clock too.
+  if (Object.prototype.toString.call(now) !== '[object Date]' || Number.isNaN(now.getTime())) {
+    throw new TypeError('now is an invalid Date');
+  }
+  const skew = input.skewMs ?? MAX_CLOCK_SKEW_MS;
+  // Capped at the contract's 5 minutes: a larger value (or a typo) would accept year-old answers.
+  if (!isNonNegativeSafeInteger(skew) || skew > MAX_CLOCK_SKEW_MS) {
+    throw new TypeError('skewMs is not an integer from 0 to MAX_CLOCK_SKEW_MS');
+  }
+  if (typeof expected.nonce !== 'string' || !NONCE_PATTERN.test(expected.nonce)) {
+    throw new TypeError('verifySignedLicenseCheck: expected.nonce must match NONCE_PATTERN');
+  }
+  if (signed === undefined || signed === null) return { ok: false, reason: 'missing_signed' };
+  if (!isRecord(signed) || signed.format !== 1 || typeof signed.key_id !== 'string' || typeof signed.signature !== 'string') {
+    return { ok: false, reason: 'bad_format' };
+  }
+  // Work on one private copy, so what is verified is exactly what is returned and a getter or a
+  // later mutation by the caller cannot change it in between.
+  let payload: LicenseCheckPayload;
+  try {
+    payload = structuredClone(signed.payload) as LicenseCheckPayload;
+  } catch {
+    return { ok: false, reason: 'bad_format' };
+  }
+  if (licenseCheckPayloadProblem(payload) !== null) return { ok: false, reason: 'bad_format' };
+  // The key is looked up at the signing time the payload claims, as for licences: a key is
+  // trusted only inside its window, and verification below proves issued_at was not altered.
+  const entry = findKey(keySet, signed.key_id, new Date(parseUtc(payload.issued_at)));
+  if (!entry) return { ok: false, reason: 'unknown_key' };
+  if (!verifyPayloadSignature(payload, signed.signature, entry.public_key)) {
+    return { ok: false, reason: 'bad_signature' };
+  }
+  if (payload.product !== expected.product) return { ok: false, reason: 'wrong_product' };
+  if (payload.client_id !== expected.clientId) return { ok: false, reason: 'wrong_client' };
+  if (payload.installation_id !== (expected.installationId ?? null)) {
+    return { ok: false, reason: 'wrong_installation' };
+  }
+  if (payload.nonce !== expected.nonce) return { ok: false, reason: 'wrong_nonce' };
+  const t = now.getTime();
+  // Written as positives so that anything odd falls into the rejection, never past it.
+  if (!(t >= parseUtc(payload.issued_at) - skew)) return { ok: false, reason: 'not_yet_valid' };
+  if (!(t < parseUtc(payload.expires_at) + skew)) return { ok: false, reason: 'expired' };
+  return { ok: true, payload };
+}
