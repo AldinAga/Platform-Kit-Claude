@@ -347,9 +347,22 @@ export function runLicenseContract(t?: LicenseContractTestApi): void {
       assert.deepEqual(r.payload.modules, []);
     });
 
-    it('the signer refuses a contradictory answer (modules on a suspended subscription)', () => {
-      const contradictory = check({ result: 'suspended', subscription_status: null, limits: {}, current_period_end: null, grace_until: null });
-      assert.throws(() => signLicenseCheck(contradictory, root), TypeError);
+    it('the signer refuses a contradictory answer (each rule between fields)', () => {
+      const none = { result: 'none' as const, subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null };
+      assert.doesNotThrow(() => signLicenseCheck(check(none), root));
+      const contradictions: Partial<LicenseCheckPayload>[] = [
+        { modules: ['core'] }, // modules on a non-active answer
+        { limits: { users: 1 } }, // limits on a non-active answer
+        { subscription_status: 'active' }, // status on a non-active answer
+        { current_period_end: '2026-03-31T08:00:00.000Z' }, // dates on a none answer
+        { grace_until: '2026-04-07T08:00:00.000Z' },
+        { error_code: 'drift' }, // error code without result error
+        { result: 'maybe' as never }, // unknown result, everything else valid
+      ];
+      for (const c of contradictions) assert.throws(() => signLicenseCheck(check({ ...none, ...c }), root), TypeError);
+      assert.throws(() => signLicenseCheck(check({ subscription_status: null }), root), TypeError); // active without a status
+      assert.throws(() => signLicenseCheck(check({ current_period_end: null }), root), TypeError); // active without dates
+      assert.throws(() => signLicenseCheck(check({ ...none, result: 'error', error_code: null }), root), TypeError); // error without a code
     });
 
     it('honours the skew the caller sets, and refuses a clock or skew that would turn the time checks off', () => {
@@ -359,7 +372,7 @@ export function runLicenseContract(t?: LicenseContractTestApi): void {
       assert.ok(run(new Date('2026-03-10T08:09:59.999Z'), 0).ok);
       assert.deepEqual(run(new Date('2026-03-10T07:59:59.999Z'), 0), { ok: false, reason: 'not_yet_valid' });
       assert.throws(() => run(new Date(NaN)), TypeError);
-      for (const bad of [NaN, Infinity, -1]) assert.throws(() => run(new Date(T), bad), TypeError);
+      for (const bad of [NaN, Infinity, -1, 300_001, Number.MAX_SAFE_INTEGER]) assert.throws(() => run(new Date(T), bad), TypeError);
     });
 
     it('the signer refuses an answer that lives longer than 10 minutes', () => {

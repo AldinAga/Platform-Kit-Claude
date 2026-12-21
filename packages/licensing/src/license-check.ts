@@ -114,7 +114,8 @@ export function licenseCheckPayloadProblem(v: unknown): string | null {
 export function signLicenseCheck(payload: LicenseCheckPayload, signer: Signer): LicenseCheckEnvelope {
   const problem = licenseCheckPayloadProblem(payload);
   if (problem) throw new TypeError(`signLicenseCheck: ${problem}`);
-  return signPayload(payload, signer);
+  // A copy, so the returned envelope shares no object with the caller's payload.
+  return signPayload(structuredClone(payload), signer);
 }
 
 export type LicenseCheckRejection =
@@ -141,7 +142,7 @@ export interface VerifyLicenseCheckInput {
   /** What the hub asked. `nonce` is the fresh random value sent with this request. */
   expected: { product: string; clientId: string; installationId?: string | null; nonce: string };
   now: Date;
-  /** Defaults to MAX_CLOCK_SKEW_MS (5 minutes). */
+  /** Defaults to MAX_CLOCK_SKEW_MS (5 minutes), which is also the largest value accepted. */
   skewMs?: number;
 }
 
@@ -159,9 +160,15 @@ export function verifySignedLicenseCheck(input: VerifyLicenseCheckInput): Licens
   const { signed, keySet, expected, now } = input;
   // Programming errors throw, as in evaluateLicense: an invalid clock or skew must not turn into
   // "no time check" (NaN makes every comparison false).
-  if (!(now instanceof Date) || Number.isNaN(now.getTime())) throw new TypeError('now is an invalid Date');
+  // toString, not instanceof: a Date from another realm (vm, jsdom) is a valid clock too.
+  if (Object.prototype.toString.call(now) !== '[object Date]' || Number.isNaN(now.getTime())) {
+    throw new TypeError('now is an invalid Date');
+  }
   const skew = input.skewMs ?? MAX_CLOCK_SKEW_MS;
-  if (!isNonNegativeSafeInteger(skew)) throw new TypeError('skewMs is not a non-negative safe integer');
+  // Capped at the contract's 5 minutes: a larger value (or a typo) would accept year-old answers.
+  if (!isNonNegativeSafeInteger(skew) || skew > MAX_CLOCK_SKEW_MS) {
+    throw new TypeError('skewMs is not an integer from 0 to MAX_CLOCK_SKEW_MS');
+  }
   if (typeof expected.nonce !== 'string' || !NONCE_PATTERN.test(expected.nonce)) {
     throw new TypeError('verifySignedLicenseCheck: expected.nonce must match NONCE_PATTERN');
   }

@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import {
   acceptKeySet,
@@ -48,6 +49,12 @@ describe('signLicenseCheck', () => {
     const suspended = { ...payload, result: 'suspended' as const, subscription_status: null, current_period_end: null, grace_until: null, limits: {} };
     expect(() => signLicenseCheck(suspended, signer)).toThrow(/modules/);
     expect(() => signLicenseCheck({ ...suspended, modules: [] }, signer)).not.toThrow();
+    // Unknown result with everything else valid for a non-active answer: only `result` can reject it.
+    expect(() => signLicenseCheck({ ...suspended, modules: [], result: 'maybe' } as never, signer)).toThrow(/result/);
+    // The envelope shares no object with the caller's payload.
+    const env = signLicenseCheck(payload, signer);
+    expect(env.payload).not.toBe(payload);
+    expect(env.payload.modules).not.toBe(payload.modules);
   });
 });
 
@@ -84,9 +91,12 @@ describe('verifySignedLicenseCheck', () => {
     expect(() => run(new Date(NaN))).toThrow(/invalid Date/);
     expect(() => run(new Date(undefined as never))).toThrow(TypeError);
     expect(() => run({ getTime: () => now.getTime() } as never)).toThrow(TypeError);
-    for (const bad of [NaN, Infinity, -1, 1.5, '300000', Number.MAX_SAFE_INTEGER + 1]) {
+    for (const bad of [NaN, Infinity, -1, 1.5, '300000', 300_001, 300_000_000, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]) {
       expect(() => run(now, bad)).toThrow(/skewMs/);
     }
+    expect(run(now, 300_000).ok).toBe(true); // the contract's own skew is the largest accepted
+    // A Date from another realm is a valid clock.
+    expect(run(runInNewContext(`new Date(${now.getTime()})`) as Date).ok).toBe(true);
     // A skewMs of 0 is a legitimate setting.
     expect(run(now, 0).ok).toBe(true);
   });

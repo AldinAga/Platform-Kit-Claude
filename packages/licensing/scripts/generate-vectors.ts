@@ -431,7 +431,8 @@ export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
   add('bad_format_lifetime_over_10_minutes', issue({ expires_at: '2026-12-21T10:10:00.001Z' }), fresh, no('bad_format'));
   add('bad_format_expires_before_issued', issue({ expires_at: '2026-12-21T09:59:59.000Z' }), fresh, no('bad_format'));
   add('bad_format_unknown_subscription_status', issue({ subscription_status: 'cancelled' }), fresh, no('bad_format'));
-  add('bad_format_unknown_result', issue({ result: 'maybe' }), fresh, no('bad_format'));
+  // Everything else is valid for a non-active answer, so only the result itself can reject it.
+  add('bad_format_unknown_result', issue({ result: 'maybe', subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null, error_code: null }), fresh, no('bad_format'));
   add('unknown_key', issue({}, { ...signer, keyId: 'other-key' }), fresh, no('unknown_key'));
   // now is already inside the key's window; only issued_at is before it.
   add('key_not_yet_active_at_issued_at', issue({ issued_at: '2025-12-31T23:59:59.000Z', expires_at: '2025-12-31T23:59:59.500Z' }), '2026-01-01T00:00:01.000Z', no('unknown_key'));
@@ -457,7 +458,6 @@ export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
   add('bad_format_error_code_not_a_string', issue({ result: 'error', subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null, error_code: 5 }), fresh, no('bad_format'));
   add('bad_format_installation_id_not_a_string', issue({ installation_id: 7 }), fresh, no('bad_format'));
   add('bad_format_expires_equals_issued', issue({ expires_at: '2026-12-21T10:00:00.000Z' }), fresh, no('bad_format'));
-  add('boundary_lifetime_exactly_10_minutes_is_valid', issue(), fresh, ok);
 
   // Rules between fields: a signed answer cannot contradict itself
   const empty = { subscription_status: null, modules: [], limits: {} };

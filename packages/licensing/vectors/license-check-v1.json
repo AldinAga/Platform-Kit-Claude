@@ -570,22 +570,16 @@
           "installation_id": null,
           "nonce": "AbCdEfGhIjKlMnOp0123",
           "result": "maybe",
-          "subscription_status": "active",
-          "modules": [
-            "hotel.core",
-            "pos"
-          ],
-          "limits": {
-            "rooms": 40,
-            "users": null
-          },
-          "current_period_end": "2026-12-31T00:00:00.000Z",
-          "grace_until": "2027-01-07T00:00:00.000Z",
+          "subscription_status": null,
+          "modules": [],
+          "limits": {},
+          "current_period_end": null,
+          "grace_until": null,
           "error_code": null,
           "issued_at": "2026-12-21T10:00:00.000Z",
           "expires_at": "2026-12-21T10:10:00.000Z"
         },
-        "signature": "iduCOu3Uj7qSp1YeD-W1wlpDFhd_a5CLY_dYel8zjurP77jBECzc_fNsGnj5iYPe3gJVb5AiMtnBv6Rv_SVbCg"
+        "signature": "j9krZMFNcHNLIW5ePyao6XvIBnTiyMkoaYNRL9JYTLd2W8RVa5n_TjLB6R5O67oC6U9bnbRkVnag5-tFepc-Bg"
       },
       "input": {
         "expected": {
@@ -1451,48 +1445,6 @@
       "expect": {
         "ok": false,
         "reason": "bad_format"
-      }
-    },
-    {
-      "name": "boundary_lifetime_exactly_10_minutes_is_valid",
-      "signed": {
-        "format": 1,
-        "key_id": "test-vector-key",
-        "payload": {
-          "type": "license_check",
-          "product": "hotel",
-          "client_id": "c-1",
-          "installation_id": null,
-          "nonce": "AbCdEfGhIjKlMnOp0123",
-          "result": "active",
-          "subscription_status": "active",
-          "modules": [
-            "hotel.core",
-            "pos"
-          ],
-          "limits": {
-            "rooms": 40,
-            "users": null
-          },
-          "current_period_end": "2026-12-31T00:00:00.000Z",
-          "grace_until": "2027-01-07T00:00:00.000Z",
-          "error_code": null,
-          "issued_at": "2026-12-21T10:00:00.000Z",
-          "expires_at": "2026-12-21T10:10:00.000Z"
-        },
-        "signature": "j9Kt8KubI_icDyRtMegKf-ENItgCDhqPbt2eUNtYtYWzz-RCdl5loPtGkJARCXLFC744lWXyUkVblH3MWG-5Aw"
-      },
-      "input": {
-        "expected": {
-          "product": "hotel",
-          "clientId": "c-1",
-          "installationId": null,
-          "nonce": "AbCdEfGhIjKlMnOp0123"
-        },
-        "now": "2026-12-21T10:01:00.000Z"
-      },
-      "expect": {
-        "ok": true
       }
     },
     {
