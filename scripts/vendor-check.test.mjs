@@ -1,19 +1,38 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compare } from './vendor-check.mjs';
+import { gzipSync } from 'node:zlib';
+import { compare, readTgz } from './vendor-check.mjs';
 
-const packs = new Map([['platform-licensing-0.4.0.tgz', 'A']]);
+// Minimal ustar writer: entries are [name, content].
+function tgz(entries) {
+  const blocks = [];
+  for (const [name, text] of entries) {
+    const body = Buffer.from(text);
+    const h = Buffer.alloc(512);
+    h.write(name, 0);
+    h.write(body.length.toString(8).padStart(11, '0'), 124);
+    h.write('0', 156);
+    blocks.push(h, body, Buffer.alloc((512 - (body.length % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return gzipSync(Buffer.concat(blocks));
+}
+const pk = (...e) => new Map([['platform-money-0.2.1.tgz', readTgz(tgz(e))]]);
+const dist = ['package/dist/index.js', 'code'];
 
-test('same hash: no findings', () => {
-  assert.deepEqual(compare(packs, new Map([['platform-licensing-0.4.0.tgz', 'A']])), []);
+test('identical tarball: no findings', () => {
+  assert.deepEqual(compare(pk(dist, ['package/package.json', '{}']), pk(dist, ['package/package.json', '{}'])), []);
 });
-test('same name, other bytes: mismatch', () => {
-  assert.equal(compare(packs, new Map([['platform-licensing-0.4.0.tgz', 'B']]))[0].kind, 'mismatch');
+test('only package.json differs: info', () => {
+  const f = compare(pk(dist, ['package/package.json', '{}']), pk(dist, ['package/package.json', '{"scripts":{}}']));
+  assert.deepEqual(f.map((x) => x.kind), ['info']);
 });
-test('older version: behind', () => {
-  assert.equal(compare(packs, new Map([['platform-licensing-0.3.0.tgz', 'X']]))[0].kind, 'behind');
+test('dist differs: mismatch', () => {
+  const f = compare(pk(dist, ['package/package.json', '{}']), pk(['package/dist/index.js', 'other'], ['package/package.json', '{}']));
+  assert.deepEqual(f.map((x) => x.kind), ['mismatch']);
 });
-test('package the kit does not pack: unknown; non-platform files ignored', () => {
-  const f = compare(packs, new Map([['platform-zzz-1.0.0.tgz', 'X'], ['other.tgz', 'Y']]));
-  assert.deepEqual(f.map((x) => x.kind), ['unknown']);
+test('older version: behind; unknown package: unknown; non-platform file ignored', () => {
+  const t = readTgz(tgz([dist]));
+  const f = compare(pk(dist), new Map([['platform-money-0.1.0.tgz', t], ['platform-zzz-1.0.0.tgz', t], ['x.tgz', t]]));
+  assert.deepEqual(f.map((x) => x.kind), ['behind', 'unknown']);
 });
