@@ -215,3 +215,53 @@ describe('host-realm structuredClone (Jest node environment)', () => {
     expect(verifySignedLicenseCheck({ signed: { ...env, payload: cyc }, keySet, expected, now })).toEqual({ ok: false, reason: 'bad_format' });
   });
 });
+
+describe('copy rules of 0.5.2', () => {
+  const parse = (text: string) => JSON.parse(text) as Record<string, unknown>;
+
+  it('keeps __proto__ as an own key, top level and nested: it is signed and its removal or addition breaks the signature', () => {
+    const { signer, keySet } = setup();
+    for (const p of [
+      { ...payload, ...parse('{"__proto__":1}') },
+      { ...payload, limits: parse('{"rooms":10,"__proto__":1}') },
+    ] as LicenseCheckPayload[]) {
+      const env = signLicenseCheck(p, signer);
+      const plain = signLicenseCheck(payload, signer);
+      expect(env.signature).not.toBe(plain.signature);
+      // A message as JSON.parse delivers it (what a 0.5.1 signer hashed, key kept) verifies.
+      const wire = JSON.parse(JSON.stringify(env)) as unknown;
+      expect(verifySignedLicenseCheck({ signed: wire, keySet, expected, now }).ok).toBe(true);
+      // The unsigned variant of the same signature does not.
+      expect(verifySignedLicenseCheck({ signed: { ...plain, payload: p }, keySet, expected, now })).toEqual({ ok: false, reason: 'bad_signature' });
+    }
+    // Added after signing: not silently dropped, so the signature no longer matches.
+    const env = signLicenseCheck(payload, signer);
+    const tampered = { ...env, payload: { ...env.payload, ...parse('{"__proto__":1}') } };
+    expect(verifySignedLicenseCheck({ signed: tampered, keySet, expected, now })).toEqual({ ok: false, reason: 'bad_signature' });
+  });
+
+  it('rejects depth over 16, more than 10000 nodes (shared objects counted per reference) and sparse arrays', () => {
+    const { signer, keySet } = setup();
+    let deep: unknown = 1;
+    for (let i = 0; i < 20; i++) deep = { a: deep };
+    expect(() => signLicenseCheck({ ...payload, deep } as never, signer)).toThrow(/JSON value/);
+    const shared = Array.from({ length: 100 }, () => 1);
+    const wide = Array.from({ length: 101 }, () => shared); // ~10200 nodes from 101 references
+    expect(() => signLicenseCheck({ ...payload, wide } as never, signer)).toThrow(/too many nodes/);
+    // sparse array
+    // eslint-disable-next-line no-sparse-arrays
+    expect(() => signLicenseCheck({ ...payload, holes: [1, , 2] } as never, signer)).toThrow(TypeError);
+    const env = signLicenseCheck(payload, signer);
+    expect(verifySignedLicenseCheck({ signed: { ...env, payload: { ...env.payload, wide } }, keySet, expected, now })).toEqual({ ok: false, reason: 'bad_format' });
+  });
+
+  it('reads each payload property once', () => {
+    const { signer } = setup();
+    let reads = 0;
+    const p = { ...payload } as Record<string, unknown>;
+    Object.defineProperty(p, 'product', { enumerable: true, get: () => (++reads === 1 ? 'hotel' : 'other') });
+    const env = signLicenseCheck(p as never, signer);
+    expect(reads).toBe(1);
+    expect(env.payload.product).toBe('hotel');
+  });
+});

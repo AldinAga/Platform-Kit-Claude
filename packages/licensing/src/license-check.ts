@@ -108,6 +108,7 @@ export function licenseCheckPayloadProblem(v: unknown): string | null {
 }
 
 const MAX_COPY_DEPTH = 16;
+const MAX_COPY_NODES = 10000;
 
 /**
  * Private copy built from this module's own realm. structuredClone returns objects of the host
@@ -115,20 +116,29 @@ const MAX_COPY_DEPTH = 16;
  * property once (so getters cannot change their answer), accepts JSON values only, and throws
  * TypeError for anything else, for cycles and for excess depth.
  */
-function copyJson(value: unknown, depth = 0): unknown {
+function copyJson(value: unknown, depth = 0, budget = { left: MAX_COPY_NODES }): unknown {
+  // A shared object (DAG) is copied once per reference: cap the total, not only the depth.
+  if (--budget.left < 0) throw new TypeError('too many nodes');
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw new TypeError('non-finite number');
     return value;
   }
   if (typeof value !== 'object' || depth > MAX_COPY_DEPTH) throw new TypeError('not a JSON value');
-  if (Array.isArray(value)) return Array.from({ length: value.length }, (_, i) => copyJson(value[i], depth + 1));
+  if (Array.isArray(value)) return Array.from({ length: value.length }, (_, i) => copyJson(value[i], depth + 1, budget));
   // Plain in any realm: null prototype, or a prototype that itself has none (Object.prototype).
   const proto = Object.getPrototypeOf(value);
   if (proto !== null && Object.getPrototypeOf(proto) !== null) throw new TypeError('not a plain object');
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(value)) {
-    out[key] = copyJson((value as Record<string, unknown>)[key], depth + 1);
+    // defineProperty, not assignment: a "__proto__" key must stay an own key, as in JSON.parse and
+    // structuredClone, not call the prototype setter and vanish from what is signed.
+    Object.defineProperty(out, key, {
+      value: copyJson((value as Record<string, unknown>)[key], depth + 1, budget),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 }
