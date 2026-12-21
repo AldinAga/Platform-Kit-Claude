@@ -3,6 +3,7 @@ import { acceptKeySet, signKeySet, type KeySet, type SignedKeySet } from './keys
 import { EMPTY_MEMORY, evaluateLicense } from './evaluate.js';
 import { createAccessResolver } from './resolver.js';
 import { generateSigningKeyPair, signLicense } from './signing.js';
+import { signLicenseCheck, verifySignedLicenseCheck, type LicenseCheckPayload } from './license-check.js';
 import type { LicensePayload, Signer } from './types.js';
 
 /** The slice of a test runner the suite needs; Vitest's and Jest's `describe`/`it` fit as they are. */
@@ -258,6 +259,121 @@ export function runLicenseContract(t?: LicenseContractTestApi): void {
       assert.ok(revoked.ok, 'the second link of the chain (key2 signs set 3) must be accepted');
       assert.deepEqual(evalAt(issuedByRoot, revoked.keySet, '2026-07-02T08:00:00Z'), { state: 'INVALID', reason: 'unknown_key' });
       assert.equal(evalAt(issuedByKey2, revoked.keySet, '2026-07-02T08:00:00Z').state, 'VALID');
+    });
+  });
+
+  describe('signed licence check contract', () => {
+    const NONCE = 'AbCdEfGhIjKlMnOp0123';
+    const asked = { product: 'contract-product', clientId: 'client-contract', nonce: NONCE };
+    const check = (o: Partial<LicenseCheckPayload> = {}): LicenseCheckPayload => ({
+      type: 'license_check',
+      product: 'contract-product',
+      client_id: 'client-contract',
+      installation_id: null,
+      nonce: NONCE,
+      result: 'active',
+      subscription_status: 'active',
+      modules: ['core', 'reports'],
+      limits: { users: 5, rooms: null },
+      current_period_end: '2026-03-31T08:00:00.000Z',
+      grace_until: '2026-04-07T08:00:00.000Z',
+      error_code: null,
+      issued_at: '2026-03-10T08:00:00.000Z',
+      expires_at: '2026-03-10T08:10:00.000Z',
+      ...o,
+    });
+    const verifyAt = (signed: unknown, keySet: KeySet, now: string, expected: Partial<typeof asked> & { installationId?: string | null } = {}) =>
+      verifySignedLicenseCheck({ signed, keySet, expected: { ...asked, ...expected }, now: new Date(now) });
+    const T = '2026-03-10T08:01:00.000Z';
+    const good = signLicenseCheck(check(), root);
+
+    it('accepts a signed answer and returns the signed payload, not the unsigned fields', () => {
+      const r = verifyAt(good, pinned, T);
+      assert.ok(r.ok);
+      assert.deepEqual(r.payload, check());
+    });
+
+    it('fails closed when `signed` is missing: no fallback to unsigned fields', () => {
+      assert.deepEqual(verifyAt(undefined, pinned, T), { ok: false, reason: 'missing_signed' });
+      assert.deepEqual(verifyAt(null, pinned, T), { ok: false, reason: 'missing_signed' });
+    });
+
+    it('rejects an answer changed after signing (result, modules)', () => {
+      const flipped = signLicenseCheck(check({ result: 'none', subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null }), root);
+      const forged = { ...flipped, payload: { ...flipped.payload, result: 'active', modules: ['core'] } };
+      assert.deepEqual(verifyAt(forged, pinned, T), { ok: false, reason: 'bad_signature' });
+    });
+
+    it('rejects a licence or a key set presented as a check (signature reuse across types)', () => {
+      const lic = baseLicense as unknown as { format: 1; key_id: string; payload: unknown; signature: string };
+      assert.deepEqual(verifyAt(lic, pinned, T), { ok: false, reason: 'bad_format' });
+      assert.deepEqual(verifyAt(set2, pinned, T), { ok: false, reason: 'bad_format' });
+    });
+
+    it('rejects an answer about another product, client or installation', () => {
+      assert.deepEqual(verifyAt(good, pinned, T, { product: 'other' }), { ok: false, reason: 'wrong_product' });
+      assert.deepEqual(verifyAt(good, pinned, T, { clientId: 'other' }), { ok: false, reason: 'wrong_client' });
+      assert.deepEqual(verifyAt(good, pinned, T, { installationId: INSTALLATION }), { ok: false, reason: 'wrong_installation' });
+      const forOne = signLicenseCheck(check({ installation_id: INSTALLATION }), root);
+      assert.ok(verifyAt(forOne, pinned, T, { installationId: INSTALLATION }).ok);
+      assert.deepEqual(verifyAt(forOne, pinned, T), { ok: false, reason: 'wrong_installation' });
+    });
+
+    it('rejects a replayed answer: the nonce must be the one just sent', () => {
+      assert.deepEqual(verifyAt(good, pinned, T, { nonce: 'ZyXwVuTsRqPoNmLk9876' }), { ok: false, reason: 'wrong_nonce' });
+      const noNonce = signLicenseCheck(check({ nonce: null }), root);
+      assert.deepEqual(verifyAt(noNonce, pinned, T), { ok: false, reason: 'wrong_nonce' });
+    });
+
+    it('refuses to run without a valid request nonce', () => {
+      assert.throws(() => verifyAt(good, pinned, T, { nonce: 'short' }), TypeError);
+    });
+
+    it('is valid until expires_at plus the 5 minute skew, and not before issued_at minus the skew', () => {
+      assert.ok(verifyAt(good, pinned, '2026-03-10T08:14:59.999Z').ok);
+      assert.deepEqual(verifyAt(good, pinned, '2026-03-10T08:15:00.000Z'), { ok: false, reason: 'expired' });
+      assert.ok(verifyAt(good, pinned, '2026-03-10T08:00:00.000Z' ).ok);
+      assert.ok(verifyAt(good, pinned, '2026-03-10T07:55:00.000Z').ok);
+      assert.deepEqual(verifyAt(good, pinned, '2026-03-10T07:54:59.999Z'), { ok: false, reason: 'not_yet_valid' });
+    });
+
+    it('the signer refuses an answer that lives longer than 10 minutes', () => {
+      assert.throws(() => signLicenseCheck(check({ expires_at: '2026-03-10T08:10:00.001Z' }), root), TypeError);
+    });
+
+    it('after a rotation the new key is unknown until the key set is taken, then accepted', () => {
+      const byKey2 = signLicenseCheck(check({ issued_at: '2026-06-02T08:00:00.000Z', expires_at: '2026-06-02T08:10:00.000Z' }), key2);
+      const t = '2026-06-02T08:01:00.000Z';
+      assert.deepEqual(verifyAt(byKey2, pinned, t), { ok: false, reason: 'unknown_key' });
+      assert.ok(verifyAt(byKey2, accepted2(), t).ok);
+    });
+
+    it('a retired key cannot vouch for an answer stamped after its retirement', () => {
+      const late = signLicenseCheck(check({ issued_at: '2026-06-20T08:00:00.000Z', expires_at: '2026-06-20T08:10:00.000Z' }), root);
+      assert.deepEqual(verifyAt(late, accepted2(), '2026-06-20T08:01:00.000Z'), { ok: false, reason: 'unknown_key' });
+    });
+
+    it('rejects an envelope of another format version', () => {
+      assert.deepEqual(verifyAt({ ...good, format: 2 }, pinned, T), { ok: false, reason: 'bad_format' });
+    });
+
+    it('a key retired minutes ago still vouches for an answer it signed inside its window', () => {
+      const edge = signLicenseCheck(check({ issued_at: '2026-06-14T23:58:00.000Z', expires_at: '2026-06-15T00:08:00.000Z' }), root);
+      assert.ok(verifyAt(edge, accepted2(), '2026-06-15T00:02:00.000Z').ok);
+    });
+
+    it('a key dropped from the accepted set is revoked for checks too', () => {
+      const early = signLicenseCheck(check({ issued_at: '2026-06-02T08:00:00.000Z', expires_at: '2026-06-02T08:10:00.000Z' }), root);
+      const t = '2026-06-02T08:01:00.000Z';
+      assert.ok(verifyAt(early, accepted2(), t).ok);
+      const revoked = acceptKeySet(set3, accepted2());
+      assert.ok(revoked.ok);
+      assert.deepEqual(verifyAt(early, revoked.keySet, t), { ok: false, reason: 'unknown_key' });
+    });
+
+    it('an answer signed with another secret under a trusted key_id is rejected', () => {
+      const forged = signLicenseCheck(check(), outsider);
+      assert.deepEqual(verifyAt(forged, pinned, T), { ok: false, reason: 'bad_signature' });
     });
   });
 }

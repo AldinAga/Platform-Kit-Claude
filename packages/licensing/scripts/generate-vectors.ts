@@ -7,6 +7,9 @@ import {
   acceptKeySet,
   evaluateLicense,
   signKeySet,
+  verifySignedLicenseCheck,
+  type LicenseCheckPayload,
+  type LicenseCheckRejection,
   type InvalidReason,
   type KeySet,
   type KeySetRejection,
@@ -339,6 +342,124 @@ export function buildKeySetVectors(): KeySetVectorFile {
   };
 }
 
+export type LicenseCheckVectorExpect = { ok: true } | { ok: false; reason: LicenseCheckRejection };
+
+export interface LicenseCheckVectorCase {
+  name: string;
+  signed: unknown;
+  input: {
+    expected: { product: string; clientId: string; installationId: string | null; nonce: string };
+    now: string;
+  };
+  expect: LicenseCheckVectorExpect;
+}
+
+export interface LicenseCheckVectorFile {
+  format: 1;
+  warning: string;
+  trusted_keys: KeySet;
+  cases: LicenseCheckVectorCase[];
+}
+
+const CHECK_NONCE = 'AbCdEfGhIjKlMnOp0123';
+const CHECK_BASE: LicenseCheckPayload = {
+  type: 'license_check',
+  product: 'hotel',
+  client_id: 'c-1',
+  installation_id: null,
+  nonce: CHECK_NONCE,
+  result: 'active',
+  subscription_status: 'active',
+  modules: ['hotel.core', 'pos'],
+  limits: { rooms: 40, users: null },
+  current_period_end: '2026-12-31T00:00:00.000Z',
+  grace_until: '2027-01-07T00:00:00.000Z',
+  error_code: null,
+  issued_at: '2026-12-21T10:00:00.000Z',
+  expires_at: '2026-12-21T10:10:00.000Z',
+};
+
+export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
+  const { signer, publicKey } = testKey();
+  const trusted: KeySet = {
+    issued_at: '2026-01-01T00:00:00Z',
+    keys: [
+      { key_id: KEY_ID, public_key: publicKey, active_from: '2026-01-01T00:00:00Z', active_until: null },
+    ],
+  };
+  const issue = (o: Record<string, unknown> = {}, s: Signer = signer) =>
+    signPayload({ ...CHECK_BASE, ...o }, s);
+  const cases: LicenseCheckVectorCase[] = [];
+  const add = (
+    name: string,
+    signed: unknown,
+    now: string,
+    expect: LicenseCheckVectorExpect,
+    expected: Partial<LicenseCheckVectorCase['input']['expected']> = {}
+  ): void => {
+    cases.push({
+      name,
+      signed,
+      input: {
+        expected: { product: 'hotel', clientId: 'c-1', installationId: null, nonce: CHECK_NONCE, ...expected },
+        now,
+      },
+      expect,
+    });
+  };
+  const ok = { ok: true } as const;
+  const no = (reason: LicenseCheckRejection) => ({ ok: false, reason }) as const;
+  const fresh = '2026-12-21T10:01:00.000Z';
+
+  add('valid', issue(), fresh, ok);
+  add('valid_with_installation', issue({ installation_id: 'inst-1' }), fresh, ok, { installationId: 'inst-1' });
+  add('valid_result_none', issue({ result: 'none', subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null }), fresh, ok);
+  add('boundary_last_instant_before_expiry_plus_skew', issue(), '2026-12-21T10:14:59.999Z', ok);
+  add('boundary_expired_at_expiry_plus_skew', issue(), '2026-12-21T10:15:00.000Z', no('expired'));
+  add('boundary_issued_at_plus_skew_ahead', issue(), '2026-12-21T09:55:00.000Z', ok);
+  add('not_yet_valid', issue(), '2026-12-21T09:54:59.999Z', no('not_yet_valid'));
+  add('missing_signed', null, fresh, no('missing_signed'));
+  add('bad_format_not_an_object', 'signed', fresh, no('bad_format'));
+  add('bad_format_envelope_version', { ...issue(), format: 2 }, fresh, no('bad_format'));
+  add('bad_format_payload_is_a_licence_type', issue({ type: 'license' }), fresh, no('bad_format'));
+  add('bad_format_lifetime_over_10_minutes', issue({ expires_at: '2026-12-21T10:10:00.001Z' }), fresh, no('bad_format'));
+  add('bad_format_expires_before_issued', issue({ expires_at: '2026-12-21T09:59:59.000Z' }), fresh, no('bad_format'));
+  add('bad_format_unknown_subscription_status', issue({ subscription_status: 'cancelled' }), fresh, no('bad_format'));
+  add('bad_format_unknown_result', issue({ result: 'maybe' }), fresh, no('bad_format'));
+  add('unknown_key', issue({}, { ...signer, keyId: 'other-key' }), fresh, no('unknown_key'));
+  add('key_not_yet_active_at_issued_at', issue({ issued_at: '2025-12-31T23:59:59.000Z', expires_at: '2025-12-31T23:59:59.500Z' }), '2025-12-31T23:59:59.250Z', no('unknown_key'));
+  const good = issue();
+  add('bad_signature_tampered_modules', { ...good, payload: { ...good.payload, modules: ['hotel.core', 'pos', 'extra'] } }, fresh, no('bad_signature'));
+  add('bad_signature_tampered_result', { ...good, payload: { ...good.payload, result: 'none' } }, fresh, no('bad_signature'));
+  add('wrong_product', issue({ product: 'pos' }), fresh, no('wrong_product'));
+  add('wrong_client', issue({ client_id: 'c-2' }), fresh, no('wrong_client'));
+  add('wrong_installation_payload_has_none', issue(), fresh, no('wrong_installation'), { installationId: 'inst-1' });
+  add('wrong_installation_payload_has_one', issue({ installation_id: 'inst-2' }), fresh, no('wrong_installation'), { installationId: 'inst-1' });
+  add('wrong_installation_unasked', issue({ installation_id: 'inst-1' }), fresh, no('wrong_installation'));
+  add('wrong_nonce', issue({ nonce: 'ZyXwVuTsRqPoNmLk9876' }), fresh, no('wrong_nonce'));
+  add('wrong_nonce_payload_has_none', issue({ nonce: null }), fresh, no('wrong_nonce'));
+
+  // Self-check against the reference implementation, as the other vector builders do.
+  for (const c of cases) {
+    const r = verifySignedLicenseCheck({
+      signed: c.signed,
+      keySet: trusted,
+      expected: c.input.expected,
+      now: new Date(c.input.now),
+    });
+    if (r.ok !== c.expect.ok || (!r.ok && !c.expect.ok && r.reason !== c.expect.reason)) {
+      throw new Error(`licence-check vector ${c.name} disagrees with the reference implementation`);
+    }
+  }
+
+  return {
+    format: 1,
+    warning: "TEST KEYS ONLY. Never trust key_id 'test-vector-key' in production.",
+    trusted_keys: trusted,
+    cases,
+  };
+}
+
 function write(relative: string, data: unknown): void {
   const out = fileURLToPath(new URL(relative, import.meta.url));
   mkdirSync(dirname(out), { recursive: true });
@@ -352,6 +473,7 @@ function write(relative: string, data: unknown): void {
 function main(): void {
   write('../vectors/license-v1.json', buildVectors());
   write('../vectors/keyset-v1.json', buildKeySetVectors());
+  write('../vectors/license-check-v1.json', buildLicenseCheckVectors());
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

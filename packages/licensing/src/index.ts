@@ -46,5 +46,19 @@ export {
   verifyRequestSignature,
 } from './request-signature.js';
 export type { RequestParts, SignedRequestHeaders } from './request-signature.js';
+export {
+  CHECK_MAX_AGE_MS,
+  signLicenseCheck,
+  verifySignedLicenseCheck,
+  licenseCheckPayloadProblem,
+} from './license-check.js';
+export type {
+  CheckResult,
+  LicenseCheckPayload,
+  LicenseCheckEnvelope,
+  LicenseCheckRejection,
+  LicenseCheckVerdict,
+  VerifyLicenseCheckInput,
+} from './license-check.js';
 export { createAccessResolver } from './resolver.js';
 export type { AccessRequest, AccessReason, AccessDecision } from './resolver.js';

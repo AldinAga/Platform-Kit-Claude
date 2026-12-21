@@ -30,13 +30,16 @@ import { runLicenseContract } from '@platform/licensing/contract';
 runLicenseContract({ describe, it });
 ```
 
+Od 0.5.0 test ima i treći blok, "signed licence check contract" (15 slučajeva), za potpisani odgovor
+`POST /v1/licenses/check` iz Admin Panel `docs/contracts/signed-license-check.md`.
+
 Test koristi `node:assert`, pa je samo za Node. Ne proverava proizvodovo pinovanje root skupa ni njegovu
 konfiguraciju; to ostaje test proizvoda.
 
 ### Mutacije koje test hvata
 
 Svaka izmena izvornog koda ispod je probana posebno; ugovorni test je na svakoj pao (poslednja kolona je broj palih slučajeva).
-Test sa neizmenjenim kodom prolazi (25 slučajeva).
+Test sa neizmenjenim kodom prolazi (40 slučajeva).
 
 | Uklonjena ili pokvarena provera | Gde | Pali slučajevi |
 | --- | --- | --- |
@@ -57,4 +60,15 @@ Test sa neizmenjenim kodom prolazi (25 slučajeva).
 | zaštita od starijeg skupa ključeva | `keyset.ts` `acceptKeySet` | 1 |
 | provera potpisa skupa ključeva | `keyset.ts` `acceptKeySet` | 1 |
 | prihvaćeni skup spaja umesto da zameni (nema opoziva) | `keyset.ts` `acceptKeySet` | 3 |
+| potpis odgovora provere nije proveren | `license-check.ts` | 5 |
+| ključ traži se po `now`, ne po `issued_at` | `license-check.ts` | 1 |
+| vezivanje za proizvod / klijenta / instalaciju | `license-check.ts` | 3, 3, 5 |
+| vezivanje za nonce (replay) | `license-check.ts` | 4 |
+| istek odgovora, granica, skew | `license-check.ts` | 3 svaka |
+| nepostojeći `signed` ne odbija se | `license-check.ts` | 3 |
+| nonce zahteva nije obavezan | `license-check.ts` | 1 |
+| tip, format, rok trajanja, status, `expires_at` pre `issued_at` | `license-check.ts` | 2 do 3 (deo hvataju zamrznuti vektori) |
 
+### Potpisana provera licence (od 0.5.0)
+
+Hub i gateway ne pišu sopstvenu verifikaciju. `verifySignedLicenseCheck({ signed, keySet, expected: { product, clientId, installationId?, nonce }, now })` vraća `{ ok: true, payload }` ili `{ ok: false, reason }`. Razlozi: `missing_signed`, `bad_format`, `unknown_key`, `bad_signature`, `wrong_product`, `wrong_client`, `wrong_installation`, `wrong_nonce`, `not_yet_valid`, `expired`. Pri `unknown_key` posle rotacije: povuci `GET /v1/keys`, prihvati sa `acceptKeySet` i pozovi još jednom. Moduli, limiti, rezultat i datumi se uzimaju samo iz `payload`. `nonce` je obavezan: bez ispravnog funkcija baca `TypeError`. Admin Panel potpisuje sa `signLicenseCheck(payload, signer)`, koja odbija odgovor koji bi hub odbacio (rok duži od 10 minuta, nepoznat rezultat). Zamrznuti vektori su u `vectors/license-check-v1.json` (26 slučajeva).
