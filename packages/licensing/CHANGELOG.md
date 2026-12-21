@@ -2,7 +2,7 @@
 
 ## 0.5.2
 
-- `signLicenseCheck` and `verifySignedLicenseCheck` no longer use `structuredClone`: under Jest's node environment it returns host-realm objects that `canonicalize` rejects as non-plain. They copy JSON values with their own code: plain objects of any realm accepted, getters read once, a `__proto__` key kept as an own key (as `JSON.parse` and `structuredClone` do, so it is signed and verified, never dropped), at most 10000 nodes and depth 16. Signatures of valid payloads are unchanged. Inputs JSON cannot hold (BigInt, NaN, Infinity, sparse arrays, cycles) now give `TypeError` when signing and `bad_format` when verifying, still fail-closed.
+- `signLicenseCheck` and `verifySignedLicenseCheck` no longer use `structuredClone`: under Jest's node environment it returns host-realm objects that `canonicalize` rejects as non-plain. They copy JSON values with their own code: plain objects of any realm accepted, getters read once, a `__proto__` key kept as an own key (as `JSON.parse` and `structuredClone` do, so it is signed and verified, never dropped), at most 10000 nodes and depth 16. Signatures of valid payloads are unchanged. Inputs JSON cannot hold (BigInt, NaN, Infinity, sparse arrays, `undefined` properties, cycles) now give `TypeError` when signing and `bad_format` when verifying, still fail-closed.
 
 ## 0.5.1
 
