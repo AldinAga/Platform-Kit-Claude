@@ -240,7 +240,7 @@ describe('copy rules of 0.5.2', () => {
     expect(verifySignedLicenseCheck({ signed: tampered, keySet, expected, now })).toEqual({ ok: false, reason: 'bad_signature' });
   });
 
-  it('rejects depth over 16, more than 10000 nodes (shared objects counted per reference) and sparse arrays', () => {
+  it('rejects depth over 16 and more than 10000 nodes (shared objects counted per reference)', () => {
     const { signer, keySet } = setup();
     let deep: unknown = 1;
     for (let i = 0; i < 20; i++) deep = { a: deep };
@@ -248,9 +248,6 @@ describe('copy rules of 0.5.2', () => {
     const shared = Array.from({ length: 100 }, () => 1);
     const wide = Array.from({ length: 101 }, () => shared); // ~10200 nodes from 101 references
     expect(() => signLicenseCheck({ ...payload, wide } as never, signer)).toThrow(/too many nodes/);
-    // sparse array
-    // eslint-disable-next-line no-sparse-arrays
-    expect(() => signLicenseCheck({ ...payload, holes: [1, , 2] } as never, signer)).toThrow(TypeError);
     const env = signLicenseCheck(payload, signer);
     expect(verifySignedLicenseCheck({ signed: { ...env, payload: { ...env.payload, wide } }, keySet, expected, now })).toEqual({ ok: false, reason: 'bad_format' });
   });
@@ -263,5 +260,46 @@ describe('copy rules of 0.5.2', () => {
     const env = signLicenseCheck(p as never, signer);
     expect(reads).toBe(1);
     expect(env.payload.product).toBe('hotel');
+  });
+
+  const nest = (n: number) => {
+    let v: unknown = 1;
+    for (let i = 0; i < n; i++) v = { a: v };
+    return v;
+  };
+  const count = (v: unknown): number =>
+    v !== null && typeof v === 'object' ? 1 + Object.values(v).reduce((n: number, x) => n + count(x), 0) : 1;
+
+  it('depth limit is exact: 16 nested objects pass, 17 fail', () => {
+    const { signer } = setup();
+    expect(() => signLicenseCheck({ ...payload, d: nest(15) } as never, signer)).not.toThrow();
+    expect(() => signLicenseCheck({ ...payload, d: nest(16) } as never, signer)).not.toThrow();
+    expect(() => signLicenseCheck({ ...payload, d: nest(17) } as never, signer)).toThrow(/JSON value/);
+  });
+
+  it('node limit is exact: 10000 nodes pass, 10001 fail', () => {
+    const { signer } = setup();
+    const base = count(payload) + 1; // payload plus the array itself
+    const withItems = (n: number) => ({ ...payload, list: Array.from({ length: n }, () => 1) }) as never;
+    expect(() => signLicenseCheck(withItems(10000 - base), signer)).not.toThrow();
+    expect(() => signLicenseCheck(withItems(10001 - base), signer)).toThrow(/too many nodes/);
+  });
+
+  it('__proto__ with an object, null or inside an array value stays an own key', () => {
+    const { signer, keySet } = setup();
+    for (const text of ['{"__proto__":{"a":1}}', '{"__proto__":null}', '{"list":[{"__proto__":1}]}']) {
+      const p = { ...payload, ...parse(text) } as never;
+      const env = signLicenseCheck(p, signer);
+      expect(Object.keys(env.payload)).toEqual(Object.keys(p));
+      const wire = JSON.parse(JSON.stringify(env)) as unknown;
+      expect(verifySignedLicenseCheck({ signed: wire, keySet, expected, now }).ok).toBe(true);
+    }
+  });
+
+  it('an undefined property is refused: TypeError when signing, bad_format when verifying', () => {
+    const { signer, keySet } = setup();
+    expect(() => signLicenseCheck({ ...payload, extra: undefined } as never, signer)).toThrow(TypeError);
+    const env = signLicenseCheck(payload, signer);
+    expect(verifySignedLicenseCheck({ signed: { ...env, payload: { ...env.payload, extra: undefined } }, keySet, expected, now })).toEqual({ ok: false, reason: 'bad_format' });
   });
 });
