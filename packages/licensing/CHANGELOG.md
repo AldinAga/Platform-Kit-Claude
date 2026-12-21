@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- `checkLicense`: a `rejected` outcome for `unknown_key` carries `detail`: `fetch_failed` (the key source could not be read: an outage, hold state) or `unknown_key` (still unknown after the keys were read, or no `fetchKeys`: an alarm). Nothing else changed.
+
 ## 0.6.0
 
 Additive: nothing existing changed. Built from the POS gateway's licence client and the hotel hub's key chain, so they can drop their copies later (separate PRs).

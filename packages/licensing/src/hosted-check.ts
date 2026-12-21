@@ -102,7 +102,17 @@ export type LicenseCheckOutcome =
   /** Genuine answer that says the centre could not tell (result error): treat as an outage, hold state. */
   | { state: 'outage'; payload: LicenseCheckPayload; keySet: KeySet }
   /** Not trusted: grant nothing, and do not read it as a verdict either way. */
-  | { state: 'rejected'; reason: LicenseCheckRejection; keySet: KeySet };
+  | {
+      state: 'rejected';
+      reason: LicenseCheckRejection;
+      keySet: KeySet;
+      /**
+       * Only for `unknown_key`: `fetch_failed` when the key source could not be read (an outage, hold
+       * state), `unknown_key` when the key is still unknown after the keys were read, or none were
+       * offered (an alarm: an answer signed by a key outside the trusted chain).
+       */
+      detail?: 'fetch_failed' | 'unknown_key';
+    };
 
 export interface CheckLicenseInput {
   /**
@@ -162,14 +172,20 @@ export async function checkLicense(input: CheckLicenseInput): Promise<LicenseChe
   let keySet = input.keySet;
   const verify = () => verifySignedLicenseCheck({ signed, keySet, expected, now, skewMs: input.skewMs });
   let verdict = verify();
+  let fetchFailed = false;
   if (!verdict.ok && verdict.reason === 'unknown_key' && input.fetchKeys) {
     const walked = await walkKeyChain({ start: keySet, fetchSince: input.fetchKeys });
+    // A body that cannot be read is the key source failing too, not a verdict about the key.
+    fetchFailed = walked.stopped === 'fetch_failed' || walked.stopped === 'bad_response';
     if (walked.accepted.length > 0) {
       keySet = walked.trusted;
       verdict = verify();
     }
   }
-  if (!verdict.ok) return { state: 'rejected', reason: verdict.reason, keySet };
+  if (!verdict.ok) {
+    if (verdict.reason !== 'unknown_key') return { state: 'rejected', reason: verdict.reason, keySet };
+    return { state: 'rejected', reason: verdict.reason, keySet, detail: fetchFailed ? 'fetch_failed' : 'unknown_key' };
+  }
   const { payload } = verdict;
   if (payload.result === 'active') return { state: 'active', payload, keySet };
   if (payload.result === 'error') return { state: 'outage', payload, keySet };
