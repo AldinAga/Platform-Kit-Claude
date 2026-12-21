@@ -4,8 +4,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const script = new URL('./check-vendored-licensing.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const script = fileURLToPath(new URL('./check-vendored-licensing.mjs', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'cvl-'));
 const bytes = Buffer.from('tarball bytes');
 // sha512 of "tarball bytes", computed by the test itself so the table is not derived from the subject.
