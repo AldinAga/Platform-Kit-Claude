@@ -275,12 +275,19 @@ export interface LicenceCheckerOptions {
   transport: (req: { method: 'GET' | 'POST'; path: string; body?: string }) => Promise<TransportResponse>;
   keyStore: KeyStore;
   /**
-   * The product's licence verifier memory (the one it passes to evaluateLicense). When given, `check()` lowers its
-   * `highestNow` watermark to the `issued_at` of an answer that was just verified (signature, product, client, nonce just
-   * sent, freshness), so an honest user whose clock was wrong is not locked out (see acceptTrustedTime). Never from a
-   * rejected answer. `save` runs only when the value changed and must not race the product's own memory saves.
+   * The product's licence verifier memory (the one it passes to evaluateLicense). When given, a check whose answer was
+   * just verified (signature, product, client, nonce just sent, freshness; never a rejected answer or an error) calls
+   * `update` with a function that lowers the `highestNow` watermark to that answer's signed `issued_at`
+   * (acceptTrustedTime), so an honest user whose clock was wrong is not locked out.
+   *
+   * `update(fn)` MUST read, apply `fn` and write back as ONE atomic step (a transaction, or the same lock the product's
+   * evaluate-and-save uses), and write the result DIRECTLY: not through a merge that keeps the larger value (that would
+   * undo the lowering), and never from a copy loaded earlier (that would overwrite a revision evaluate just stored).
+   * It runs in the background: `check()` and its decision never wait for it. A failure or a stall (bounded by
+   * `storeTimeoutMs`) is passed to `onMemoryError`.
    */
-  memoryStore?: { load(): VerifierMemory | Promise<VerifierMemory>; save(next: VerifierMemory): void | Promise<void> };
+  memoryStore?: { update(fn: (memory: VerifierMemory) => VerifierMemory): void | Promise<void> };
+  onMemoryError?: (error: SafeCause) => void;
   product: string;
   clientId: string;
   installationId?: string | null;
@@ -311,7 +318,7 @@ export interface LicenceChecker {
    * network failure) is wrapped as LicenceUnavailable; the key fetch is classified the same way, so a
    * 401/403 on /v1/keys is an alarm and a 429 carries its retryAfterMs.
    */
-  check(): Promise<{ outcome: LicenseCheckOutcome; decision: LicenceDecision; saveError?: unknown; memoryError?: unknown }>;
+  check(): Promise<{ outcome: LicenseCheckOutcome; decision: LicenceDecision; saveError?: unknown }>;
 }
 
 export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChecker {
@@ -392,17 +399,18 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
           saveError = safeCause(e); // a store error may carry credentials or paths: name, message and code only
         }
       }
-      let memoryError: unknown;
       if (options.memoryStore && outcome.state !== 'rejected') {
-        try {
-          const memory = await withTimeout(options.memoryStore.load(), storeTimeoutMs, 'memory load');
-          const next = acceptTrustedTime(memory, outcome.payload.issued_at);
-          if (next !== memory) await withTimeout(options.memoryStore.save(next), storeTimeoutMs, 'memory save');
-        } catch (e) {
-          memoryError = safeCause(e); // never changes the decision
-        }
+        const trusted = outcome.payload.issued_at;
+        const store = options.memoryStore;
+        withTimeout(Promise.resolve().then(() => store.update((m) => acceptTrustedTime(m, trusted))), storeTimeoutMs, 'memory update').catch((e) => {
+          try {
+            options.onMemoryError?.(safeCause(e));
+          } catch {
+            /* a throwing callback must not become an unhandled rejection */
+          }
+        });
       }
-      return { outcome, decision, ...(saveError === undefined ? {} : { saveError }), ...(memoryError === undefined ? {} : { memoryError }) };
+      return saveError === undefined ? { outcome, decision } : { outcome, decision, saveError };
     },
   };
 }
