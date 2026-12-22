@@ -4,6 +4,8 @@
 // @author Ald1n <https://ald1n.com>
 import { checkLicense, MAX_SETS_PER_PAGE, parseKeySetsResponse } from './hosted-check.js';
 import type { LicenseCheckOutcome } from './hosted-check.js';
+import { acceptTrustedTime } from './evaluate.js';
+import type { VerifierMemory } from './evaluate.js';
 import type { KeySet } from './keyset.js';
 import { parseUtc } from './timestamp.js';
 import { isRecord } from './validate.js';
@@ -272,6 +274,20 @@ export interface LicenceCheckerOptions {
    */
   transport: (req: { method: 'GET' | 'POST'; path: string; body?: string }) => Promise<TransportResponse>;
   keyStore: KeyStore;
+  /**
+   * The product's licence verifier memory (the one it passes to evaluateLicense). When given, a check whose answer was
+   * just verified (signature, product, client, nonce just sent, freshness; never a rejected answer or an error) calls
+   * `update` with a function that lowers the `highestNow` watermark to that answer's signed `issued_at`
+   * (acceptTrustedTime), so an honest user whose clock was wrong is not locked out.
+   *
+   * `update(fn)` MUST read, apply `fn` and write back as ONE atomic step (a transaction, or the same lock the product's
+   * evaluate-and-save uses), and write the result DIRECTLY: not through a merge that keeps the larger value (that would
+   * undo the lowering), and never from a copy loaded earlier (that would overwrite a revision evaluate just stored).
+   * It runs in the background: `check()` and its decision never wait for it. A failure or a stall (bounded by
+   * `storeTimeoutMs`) is passed to `onMemoryError`.
+   */
+  memoryStore?: { update(fn: (memory: VerifierMemory) => VerifierMemory): void | Promise<void> };
+  onMemoryError?: (error: SafeCause) => void;
   product: string;
   clientId: string;
   installationId?: string | null;
@@ -382,6 +398,17 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
         } catch (e) {
           saveError = safeCause(e); // a store error may carry credentials or paths: name, message and code only
         }
+      }
+      if (options.memoryStore && outcome.state !== 'rejected') {
+        const trusted = outcome.payload.issued_at;
+        const store = options.memoryStore;
+        withTimeout(Promise.resolve().then(() => store.update((m) => acceptTrustedTime(m, trusted))), storeTimeoutMs, 'memory update').catch((e) => {
+          try {
+            options.onMemoryError?.(safeCause(e));
+          } catch {
+            /* a throwing callback must not become an unhandled rejection */
+          }
+        });
       }
       return saveError === undefined ? { outcome, decision } : { outcome, decision, saveError };
     },

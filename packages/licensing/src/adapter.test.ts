@@ -17,8 +17,9 @@ import {
   type KeyStore,
   type TransportResponse,
 } from './adapter.js';
-import { generateSigningKeyPair, signKeySet, signLicenseCheck, type KeySet, type LicenseCheckPayload } from './index.js';
+import { EMPTY_MEMORY, generateSigningKeyPair, signKeySet, signLicenseCheck, type KeySet, type LicenseCheckPayload } from './index.js';
 import type { LicenseCheckOutcome } from './hosted-check.js';
+import type { VerifierMemory } from './evaluate.js';
 
 const now = new Date('2026-12-21T10:01:00.000Z');
 const k1 = generateSigningKeyPair();
@@ -148,6 +149,74 @@ describe('createLicenceChecker', () => {
   }
   const make = (transport: ReturnType<typeof centre>['transport'], keyStore: KeyStore = createMemoryKeyStore(root)) =>
     ({ keyStore, checker: createLicenceChecker({ transport, keyStore, product: 'hotel', clientId: 'c-1', now: () => now }) });
+
+  describe('memoryStore.update: the watermark is lowered only from an answer that was just verified', () => {
+    const high: VerifierMemory = { ...EMPTY_MEMORY, highestNow: '2026-12-25T00:00:00.000Z', highestRevision: 6 };
+    const holder = (m: VerifierMemory) => {
+      const h = { m, updates: 0 };
+      return Object.assign(h, { update: (fn: (x: VerifierMemory) => VerifierMemory) => { h.updates++; h.m = fn(h.m); } });
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 10));
+    const make2 = (transport: ReturnType<typeof centre>['transport'], ms: { update: (fn: (x: VerifierMemory) => VerifierMemory) => void | Promise<void> }, extra: object = {}) =>
+      createLicenceChecker({ transport, keyStore: createMemoryKeyStore(root), memoryStore: ms, product: 'hotel', clientId: 'c-1', now: () => now, ...extra });
+
+    it('active and inactive answers lower highestNow to their signed issued_at and keep the rest of the memory', async () => {
+      for (const over of [{}, { result: 'suspended' as const, ...none }]) {
+        const ms = holder(high);
+        await make2(centre(over).transport, ms).check();
+        await settle();
+        expect(ms.m).toEqual({ ...high, highestNow: '2026-12-21T10:00:00.000Z' });
+        expect(ms.updates).toBe(1);
+      }
+    });
+    it('an outage answer (result error, signed) also counts as verified', async () => {
+      const ms = holder(high);
+      await make2(centre({ result: 'error', ...none, error_code: 'x' }).transport, ms).check();
+      await settle();
+      expect(ms.updates).toBe(1);
+    });
+    it('a rejected answer (wrong signer, wrong product, expired) never calls update', async () => {
+      for (const t of [centre({}, s2).transport, centre({ product: 'pos' }).transport, centre({ issued_at: '2026-12-21T09:00:00.000Z', expires_at: '2026-12-21T09:10:00.000Z' }).transport]) {
+        const ms = holder(high);
+        const r = await make2(t, ms).check();
+        await settle();
+        expect(r.outcome.state).toBe('rejected');
+        expect(ms.updates).toBe(0);
+        expect(ms.m).toBe(high);
+      }
+    });
+    it('a transport error never calls update', async () => {
+      const ms = holder(high);
+      await expect(make2(async () => err(503), ms).check()).rejects.toBeInstanceOf(LicenceUnavailable);
+      await settle();
+      expect(ms.updates).toBe(0);
+    });
+    it('the update function leaves a lower watermark and a memory without one untouched (same object)', async () => {
+      let fn!: (x: VerifierMemory) => VerifierMemory;
+      await make2(centre({}).transport, { update: (f) => { fn = f; } }).check();
+      await settle();
+      const low = { ...EMPTY_MEMORY, highestNow: '2026-12-21T09:00:00.000Z' };
+      expect(fn(low)).toBe(low);
+      expect(fn(EMPTY_MEMORY)).toBe(EMPTY_MEMORY);
+    });
+    it('a throwing or a hanging store is reported to onMemoryError and never delays or changes the decision', async () => {
+      const seen: unknown[] = [];
+      const bad = await make2(centre({ result: 'suspended', ...none }).transport, { update: () => { throw new Error('disk'); } }, { onMemoryError: (e: unknown) => seen.push(e) }).check();
+      expect(bad.decision.action).toBe('close');
+      const hung = await make2(centre({}).transport, { update: () => new Promise<void>(() => undefined) }, { storeTimeoutMs: 20, onMemoryError: (e: unknown) => seen.push(e) }).check();
+      expect(hung.decision.action).toBe('grant');
+      await new Promise((r) => setTimeout(r, 60));
+      expect(seen.map((e) => (e as { message: string }).message)).toEqual(['disk', expect.stringMatching(/timed out/)]);
+    });
+    it('check() returns before a stuck update, even without any store timeout (a close is never delayed)', async () => {
+      const r = await make2(centre({ result: 'suspended', ...none }).transport, { update: () => new Promise<void>(() => undefined) }, { storeTimeoutMs: null }).check();
+      expect(r.decision.action).toBe('close');
+    });
+    it('a throwing onMemoryError does not become an unhandled rejection', async () => {
+      await make2(centre({}).transport, { update: () => { throw new Error('x'); } }, { onMemoryError: () => { throw new Error('cb'); } }).check();
+      await settle();
+    });
+  });
 
   it('active grants, suspended closes; the request is a POST to /v1/licenses/check with clientId and nonce', async () => {
     const c = centre({});
