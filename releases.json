@@ -9,7 +9,8 @@
     "0.6.1": "sha512-nw/whWzc4w4DGF+wYWJCT0/YV0eNSTdcDn5WFDWx/2YDrN12hsJl+WKHshkU6PwFWOezaWKS3ACyOPklafQYlw==",
     "0.7.0": "sha512-bC4bK7ZGtcyHpnrcJ0xicgiIkMuzs2yQVnOSd8i8GAM3JW3PArQp8JY0l/WaM5EKE/hTIzVv1E/IKQ1QwC5HUg==",
     "0.7.1": "sha512-mjYUE56RsZeO4OkFYY0YhluQ0p5pgE3RRHXiF6lZ3cw6JJEyyFgCHITyYHhGaTWb4BAR/+bw76krk899dYZLeA==",
-    "0.8.0": "sha512-wH0tPglRBhunkN50Q7JmtxtSHjF0AWH+L5oS9dajZ56F/ZKs3N3bLLYeL0huOzH8DI4HsPf1PhpckxFXJQB5RA=="
+    "0.8.0": "sha512-wH0tPglRBhunkN50Q7JmtxtSHjF0AWH+L5oS9dajZ56F/ZKs3N3bLLYeL0huOzH8DI4HsPf1PhpckxFXJQB5RA==",
+    "0.9.0": "sha512-SLtGqF53M5c2EokvzGU3ftHCFjedkguxihk06REXSBdvvGDaae+HVY+DnWv50RPAsHvYAW79cXBFxnjAy0smoQ=="
   },
   "platform-money": {
     "0.3.0": "sha512-J4k+uCdWKovMogdtdz8VUdLycm1WAtwnIvfd1e2kMWe0YqiqS5AYX+ddDyUK5jcCm92ZICVhHWHylR2dBNJZ5w=="
