@@ -154,11 +154,32 @@ function timerMs(value: unknown, fallback: number): number {
   return typeof value === 'number' && value >= 1 ? Math.min(Math.floor(value), MAX_TIMER_MS) : fallback;
 }
 
-function withTimeout<T>(work: T | Promise<T>, timeoutMs: number | undefined, what: string): Promise<T> {
+const memoryChains = new WeakMap<object, Promise<unknown>>();
+const memoryPending = new WeakMap<object, number>();
+/** Updates waiting behind a stuck one are dropped past this (they only lower a watermark to a later answer's time). */
+export const MAX_PENDING_MEMORY_UPDATES = 8;
+
+/**
+ * Memory updates of one store run one after another; each one's timeout starts when IT starts, not when it was queued.
+ * A timed-out update is not cancelled (it may still finish later, overlapping the next one), and with `timeoutMs`
+ * `undefined` a stuck update blocks the queue for good: at most MAX_PENDING_MEMORY_UPDATES wait, the rest are rejected.
+ */
+function queueMemoryUpdate(store: NonNullable<LicenceCheckerOptions['memoryStore']>, fn: (m: VerifierMemory) => VerifierMemory, timeoutMs: number | undefined): Promise<void> {
+  const pending = memoryPending.get(store) ?? 0;
+  if (pending >= MAX_PENDING_MEMORY_UPDATES) return Promise.reject(new Error('memory store update queue is full: an earlier update is stuck'));
+  memoryPending.set(store, pending + 1);
+  const prev = memoryChains.get(store) ?? Promise.resolve();
+  const link = prev.then(() => withTimeout(Promise.resolve().then(() => store.update(fn)), timeoutMs, 'update', 'memory store'));
+  const settled = link.catch(() => undefined).then(() => void memoryPending.set(store, (memoryPending.get(store) ?? 1) - 1));
+  memoryChains.set(store, settled);
+  return link;
+}
+
+function withTimeout<T>(work: T | Promise<T>, timeoutMs: number | undefined, what: string, subject = 'key store'): Promise<T> {
   if (timeoutMs === undefined) return Promise.resolve(work);
   let timer: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`key store ${what} timed out after ${timeoutMs} ms`)), timeoutMs);
+    timer = setTimeout(() => reject(new Error(`${subject} ${what} timed out after ${timeoutMs} ms`)), timeoutMs);
   });
   return Promise.race([Promise.resolve(work), timeout]).finally(() => clearTimeout(timer));
 }
@@ -310,6 +331,12 @@ export interface LicenceChecker {
    */
   decideError(error: unknown): LicenceDecision;
   /**
+   * Resolves (never rejects) when the memory updates queued so far have finished or timed out. `check()` does not wait
+   * for them, so a short-lived process (a script, a cron run) must `await checker.flushMemory()` before it exits, or
+   * the watermark lowering is lost.
+   */
+  flushMemory(): Promise<void>;
+  /**
    * One check. Resolves with the outcome and its decision; the key store is updated when a rotation was
    * followed, and a store failure then comes back as `saveError` instead of losing the decision (a
    * legitimate `close` must still close); a save that lost the race on every attempt is `saveError` with code
@@ -402,7 +429,7 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
       if (options.memoryStore && outcome.state !== 'rejected') {
         const trusted = outcome.payload.issued_at;
         const store = options.memoryStore;
-        withTimeout(Promise.resolve().then(() => store.update((m) => acceptTrustedTime(m, trusted))), storeTimeoutMs, 'memory update').catch((e) => {
+        queueMemoryUpdate(store, (m) => acceptTrustedTime(m, trusted), storeTimeoutMs).catch((e) => {
           try {
             options.onMemoryError?.(safeCause(e));
           } catch {
@@ -411,6 +438,9 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
         });
       }
       return saveError === undefined ? { outcome, decision } : { outcome, decision, saveError };
+    },
+    flushMemory: async () => {
+      if (options.memoryStore) await (memoryChains.get(options.memoryStore) ?? Promise.resolve());
     },
   };
 }

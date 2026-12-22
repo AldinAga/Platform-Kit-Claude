@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Adapter: memory updates of one store are serialised and each one's timeout starts when it starts. Limits: a timed-out update is not cancelled and may still finish while the next runs, so "never two at once" holds only while updates answer within `storeTimeoutMs`; with `storeTimeoutMs: null` a stuck update blocks the queue for good, so at most 8 wait and the rest are dropped with an `onMemoryError` (`memory store update queue is full`), and `flushMemory()` then never resolves. `check()` still returns before the write, so a short-lived process must `await checker.flushMemory()` before it exits, or the lowering is lost. The timeout message now reads `memory store update timed out`.
+
 ## 0.9.0
 
 Adapter: optional `memoryStore: { update(fn) }` and `onMemoryError` on `createLicenceChecker`. After a check whose answer was just verified (signature, product, client, nonce sent now, freshness; never a rejected answer or a transport error), the adapter calls `update` with a function that applies `acceptTrustedTime` to the memory with that answer's signed `issued_at`, so the clock watermark below is lowered when the clock was wrong and an honest user is not left locked out. It runs in the background: `check()` and its decision never wait for it (a `close` is never delayed, also with `storeTimeoutMs: null`); a failure or stall goes to `onMemoryError`.
@@ -7,7 +11,7 @@ Adapter: optional `memoryStore: { update(fn) }` and `onMemoryError` on `createLi
 What a consumer must do for the watermark (this release carries it; the fix is open until they do):
 
 - Persist the memory `evaluateLicense` returns, including `highestNow`, after every successful evaluation, and pass it back on the next one. A store that copies named fields only (POS `mergeMemory`) must carry `highestNow`; a service that does not write memory on evaluate (hotel `licence.service`) must start to.
-- Pass `memoryStore` to `createLicenceChecker`. Its `update(fn)` must read, apply `fn` and write back as one atomic step (a transaction, or the lock `evaluateLicense`-and-save uses), and write the result DIRECTLY. A save that merges by keeping the larger value (POS `saveMemory`) undoes the lowering, so it needs a separate direct path for this call; and a copy loaded earlier and saved later (load, then save) would overwrite a revision or `maxIssuedAt` that evaluate stored in between, letting an old active licence pass again.
+- Pass `memoryStore` to `createLicenceChecker`. Its `update(fn)` must read, apply `fn` and write back as one atomic step (a transaction, or the lock `evaluateLicense`-and-save uses), and write the result DIRECTLY. A save that merges by keeping the larger value (POS `saveMemory`) undoes the lowering, and the same merge undoes it for a NEWER licence too (the larger `highestNow` of the old one wins), so it needs a separate direct path for this call; and a copy loaded earlier and saved later (load, then save) would overwrite a revision or `maxIssuedAt` that evaluate stored in between, letting an old active licence pass again.
 - Vendor this version: older ones neither compute nor keep the field.
 
 Fix: setting the local clock back after expiry revived a licence. Rollback detection looked only at `issued_at` and the server time, and offline there is no server time.
