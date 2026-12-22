@@ -51,6 +51,71 @@ runLicenseContract({ describe, it }, {
 RAM-u pada. Slučaj oporavka traži da novija potpisana licenca ukine watermark ostavljen pogrešnim satom: skladište koje
 spaja po većoj vrednosti (`max`) taj slučaj ne prolazi, jer mu `highestNow` ostaje visok.
 
+### Primer za potrošače
+
+Ceo primer ispod izvršava se u testu paketa (`test/consumer-example.test.ts`) protiv pravog ugovora, a isti test proverava
+da je README identičan kodu, pa ne može da zastari. Zameni `db` svojim skladištem; `evaluate`, `reset` i `restart` rade ovo:
+
+- `evaluate`: tvoj stvarni put licence. Učitaj memoriju iz trajnog skladišta, pozovi `evaluateLicense`, kad rezultat nije
+  `INVALID` sačuvaj vraćenu memoriju, vrati rezultat. Ne šalji ručno napravljenu memoriju.
+- `reset`: isprazni sačuvanu memoriju (i svaki RAM keš) pre svakog slučaja.
+- `restart`: odbaci sve što proces drži u RAM-u; sledeći `evaluate` čita iz skladišta. Poziva se posle svake evaluacije.
+
+Pre ovoga ugovor se uvozi kao u prvom primeru (`runLicenseContract` iz `@platform/licensing/contract`, tipovi i
+`evaluateLicense` iz `@platform/licensing`).
+
+```ts
+// Stand-in for the product's database: the memory is one JSON column.
+const db = { memory: null as string | null };
+const stored = (): VerifierMemory => (db.memory ? (JSON.parse(db.memory) as VerifierMemory) : { ...EMPTY_MEMORY });
+const later = (a?: string | null, b?: string | null) => (a && b ? (Date.parse(a) >= Date.parse(b) ? a : b) : (a ?? b ?? null));
+
+// The copy with the newer maxIssuedAt owns highestNow, so a newer licence ends a watermark left by a wrong clock.
+// Merging every field by the larger value would keep the old watermark and lock an honest user.
+function mergeMemory(a: VerifierMemory, b: VerifierMemory): VerifierMemory {
+  const [x, y] = [Date.parse(a.maxIssuedAt ?? '') || 0, Date.parse(b.maxIssuedAt ?? '') || 0];
+  return {
+    highestRevision: Math.max(a.highestRevision, b.highestRevision),
+    maxIssuedAt: later(a.maxIssuedAt, b.maxIssuedAt),
+    lastServerTime: later(a.lastServerTime, b.lastServerTime),
+    highestNow: x === y ? later(a.highestNow, b.highestNow) : (x > y ? a : b).highestNow ?? null,
+  };
+}
+
+class LicenceService {
+  private cache: VerifierMemory | null = null; // RAM is only a cache; the database is the truth
+
+  async evaluate(envelope: unknown, installationId: string, keySet: KeySet, now: Date) {
+    const memory = (this.cache ??= stored());
+    const result = evaluateLicense({ envelope, installationId, keySet, memory, now });
+    if (result.state !== 'INVALID') {
+      // In production the read of stored() and this write share ONE transaction.
+      this.cache = mergeMemory(stored(), result.memory);
+      db.memory = JSON.stringify(this.cache);
+    }
+    return result;
+  }
+}
+
+let service = new LicenceService();
+
+export function registerClockContract(t: LicenseContractTestApi): void {
+  runLicenseContract(t, {
+    // The product's real path: load the memory, evaluateLicense, store what it returns, return the result.
+    evaluate: ({ envelope, installationId, keySet, now }) => service.evaluate(envelope, installationId, keySet, now),
+    // Empty database before each case.
+    reset: () => {
+      db.memory = null;
+      service = new LicenceService();
+    },
+    // A process restart: drop every RAM copy; the next evaluate reads the database.
+    restart: () => {
+      service = new LicenceService();
+    },
+  });
+}
+```
+
 Od 0.5.0 test ima i treći blok, "signed licence check contract" (18 slučajeva), za potpisani odgovor
 `POST /v1/licenses/check` iz Admin Panel `docs/contracts/signed-license-check.md`.
 
