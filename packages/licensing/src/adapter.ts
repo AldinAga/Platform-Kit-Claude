@@ -10,6 +10,8 @@ import { isRecord } from './validate.js';
 
 /** The parent understood and said no (401, 403, any other 4xx): an alarm, never a verdict on the licence. */
 export class LicenceRefusal extends Error {
+  /** Brand for duck typing: `instanceof` fails when two copies of the package are loaded. */
+  readonly licenceError = 'refusal' as const;
   constructor(readonly status: number, readonly code: string | null, message: string) {
     super(message);
     this.name = 'LicenceRefusal';
@@ -18,6 +20,7 @@ export class LicenceRefusal extends Error {
 
 /** 429: try again later. `retryAfterMs` is null when the parent did not say. */
 export class LicenceBackoff extends Error {
+  readonly licenceError = 'backoff' as const;
   constructor(readonly retryAfterMs: number | null) {
     super('licence server asked to back off');
     this.name = 'LicenceBackoff';
@@ -26,11 +29,16 @@ export class LicenceBackoff extends Error {
 
 /** No answer to trust (network, timeout, 5xx, a body that is not JSON): "I don't know". */
 export class LicenceUnavailable extends Error {
-  constructor(message: string) {
-    super(message);
+  readonly licenceError = 'unavailable' as const;
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
     this.name = 'LicenceUnavailable';
   }
 }
+
+type Branded = { licenceError: 'refusal' | 'backoff' | 'unavailable' };
+const isLicenceError = (e: unknown): e is Error & Branded =>
+  e instanceof Error && ['refusal', 'backoff', 'unavailable'].includes((e as Partial<Branded>).licenceError as string);
 
 /** What a product's transport returns for one request. `retryAfter` is the raw Retry-After header. */
 export interface TransportResponse {
@@ -39,15 +47,21 @@ export interface TransportResponse {
   retryAfter?: string | null;
 }
 
-/** Retry-After as milliseconds: delta-seconds or an HTTP date; null when absent or unreadable. */
+const MAX_RETRY_AFTER_MS = 86_400_000;
+const HTTP_DATE = /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
+/**
+ * Retry-After as milliseconds, never above 24 h: whole seconds or an HTTP date (IMF-fixdate); null when
+ * absent or anything else. The cap matters: a timer above 2^31-1 ms fires at once in Node, and a forged
+ * answer must not be able to switch checks off for years.
+ */
 export function parseRetryAfter(value: string | null | undefined, now: Date = new Date()): number | null {
   if (!value) return null;
   const trimmed = value.trim();
-  if (/^\d+$/.test(trimmed)) return Math.min(Number(trimmed), 86_400) * 1000;
-  // An HTTP date has letters; Date.parse would read '-5' or '1.5' as some year.
-  if (!/[A-Za-z]/.test(trimmed)) return null;
+  if (/^\d+$/.test(trimmed)) return Math.min(Number(trimmed) * 1000, MAX_RETRY_AFTER_MS);
+  if (!HTTP_DATE.test(trimmed)) return null;
   const at = Date.parse(trimmed);
-  return Number.isNaN(at) ? null : Math.max(0, at - now.getTime());
+  return Number.isNaN(at) ? null : Math.min(Math.max(0, at - now.getTime()), MAX_RETRY_AFTER_MS);
 }
 
 /**
@@ -78,27 +92,49 @@ export function classifyResponse(res: TransportResponse, now?: Date): unknown {
   throw new LicenceUnavailable(`licence server answered unexpectedly (HTTP ${status})`);
 }
 
-/** Where the trusted key set lives. The pinned root is the product's config and the first `load`. */
+/**
+ * Where the trusted key set lives. The pinned root is the product's config and the first `load`.
+ * `save` is a compare-and-save: it MUST write only if the stored set still has `expectedIssuedAt`, and
+ * return `false` when it does not (another process won). A store that returns nothing is taken to have
+ * saved, which is only safe with a single process (saveIfNewer serialises calls per store object).
+ */
 export interface KeyStore {
   load(): KeySet | Promise<KeySet>;
-  save(next: KeySet): void | Promise<void>;
+  save(next: KeySet, expectedIssuedAt: string): boolean | void | Promise<boolean | void>;
 }
+
+const chains = new WeakMap<KeyStore, Promise<unknown>>();
 
 /**
  * Saves `next` only when it is strictly newer than the stored set, so two checks that finish out of
- * order cannot roll the trust back. Returns whether it saved. The check and the save are two steps:
- * a store shared by processes must make `save` itself atomic or ignore an older set.
+ * order cannot roll the trust back (a revoked key would be trusted again). Calls on one store object
+ * run one after another; across processes the store's compare-and-save decides, and a lost race
+ * reloads and tries again (at most 3 times). Returns whether it saved.
  */
-export async function saveIfNewer(store: KeyStore, next: KeySet): Promise<boolean> {
-  const held = await store.load();
-  if (!(parseUtc(next.issued_at) > parseUtc(held.issued_at))) return false;
-  await store.save(next);
-  return true;
+export function saveIfNewer(store: KeyStore, next: KeySet): Promise<boolean> {
+  const run = async (): Promise<boolean> => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const held = await store.load();
+      if (!(parseUtc(next.issued_at) > parseUtc(held.issued_at))) return false;
+      if ((await store.save(next, held.issued_at)) !== false) return true;
+    }
+    return false;
+  };
+  const queued = (chains.get(store) ?? Promise.resolve()).then(run, run);
+  chains.set(store, queued.catch(() => undefined));
+  return queued;
 }
 
 export function createMemoryKeyStore(root: KeySet): KeyStore {
   let held = root;
-  return { load: () => held, save: (next) => void (held = next) };
+  return {
+    load: () => held,
+    save: (next, expectedIssuedAt) => {
+      if (held.issued_at !== expectedIssuedAt) return false;
+      held = next;
+      return true;
+    },
+  };
 }
 
 export type LicenceAction = 'grant' | 'close' | 'hold';
@@ -112,7 +148,8 @@ export interface LicenceDecision {
 }
 
 /**
- * One table. `close` only for a verified answer that says the licence is not active; an outage or an
+ * One table. The grace period is not part of it: `payload.grace_until` and the dates are in
+ * `outcome.payload`, and what `close` does about them is the product's. `close` only for a verified answer that says the licence is not active; an outage or an
  * answer that cannot be trusted never closes and never opens (hold the last known state).
  */
 export function decide(outcome: LicenseCheckOutcome): LicenceDecision {
@@ -125,15 +162,22 @@ export function decide(outcome: LicenseCheckOutcome): LicenceDecision {
       return { action: 'hold', alarm: false };
     case 'rejected':
       return { action: 'hold', alarm: !(outcome.reason === 'unknown_key' && outcome.detail === 'fetch_failed') };
+    default:
+      // A state this version does not know (a newer kit, a bug): never close or open on it.
+      return { action: 'hold', alarm: true };
   }
 }
 
 /** What a thrown transport error means: always hold. Only a refusal is an alarm. */
 export function decideError(error: unknown): LicenceDecision {
-  if (error instanceof LicenceRefusal) return { action: 'hold', alarm: true };
-  if (error instanceof LicenceBackoff) return { action: 'hold', alarm: false, retryAfterMs: error.retryAfterMs };
-  if (error instanceof LicenceUnavailable) return { action: 'hold', alarm: false };
-  throw error;
+  if (isLicenceError(error)) {
+    if (error.licenceError === 'refusal') return { action: 'hold', alarm: true };
+    if (error.licenceError === 'backoff') {
+      return { action: 'hold', alarm: false, retryAfterMs: (error as LicenceBackoff).retryAfterMs ?? null };
+    }
+    return { action: 'hold', alarm: false };
+  }
+  throw error; // not ours: a bug, not an outage
 }
 
 export interface LicenceCheckerOptions {
@@ -150,21 +194,42 @@ export interface LicenceCheckerOptions {
 export interface LicenceChecker {
   /**
    * One check. Resolves with the outcome and its decision; the key store is updated when a rotation was
-   * followed. A transport error (LicenceRefusal, LicenceBackoff, LicenceUnavailable) propagates: pass it
-   * to decideError.
+   * followed, and a store failure then comes back as `saveError` instead of losing the decision (a
+   * legitimate `close` must still close). Transport errors (LicenceRefusal, LicenceBackoff,
+   * LicenceUnavailable) propagate: pass them to decideError. A raw error thrown by the transport (a
+   * network failure) is wrapped as LicenceUnavailable; the key fetch is classified the same way, so a
+   * 401/403 on /v1/keys is an alarm and a 429 carries its retryAfterMs.
    */
-  check(): Promise<{ outcome: LicenseCheckOutcome; decision: LicenceDecision }>;
+  check(): Promise<{ outcome: LicenseCheckOutcome; decision: LicenceDecision; saveError?: unknown }>;
 }
 
 export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChecker {
-  const send = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) =>
-    classifyResponse(await options.transport(req), options.now?.());
+  const send = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) => {
+    let res: TransportResponse;
+    try {
+      res = await options.transport(req);
+    } catch (e) {
+      if (isLicenceError(e)) throw e;
+      throw new LicenceUnavailable(`licence transport failed (${(e as Error)?.name ?? 'error'})`, { cause: e });
+    }
+    return classifyResponse(res, options.now?.());
+  };
   return {
     async check() {
       const held = await options.keyStore.load();
+      // checkLicense (through walkKeyChain) reports a failed key fetch only as fetch_failed; keep the
+      // real error here so a refusal is not mistaken for an outage.
+      let keyError: unknown;
       const outcome = await checkLicense({
         request: (body) => send({ method: 'POST', path: '/v1/licenses/check', body: JSON.stringify(body) }),
-        fetchKeys: (since) => send({ method: 'GET', path: `/v1/keys?since=${encodeURIComponent(since)}` }),
+        fetchKeys: async (since) => {
+          try {
+            return await send({ method: 'GET', path: `/v1/keys?since=${encodeURIComponent(since)}` });
+          } catch (e) {
+            keyError = e;
+            throw e;
+          }
+        },
         keySet: held,
         product: options.product,
         clientId: options.clientId,
@@ -172,8 +237,19 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
         now: options.now,
         skewMs: options.skewMs,
       });
-      if (outcome.keySet !== held) await saveIfNewer(options.keyStore, outcome.keySet);
-      return { outcome, decision: decide(outcome) };
+      let saveError: unknown;
+      if (outcome.keySet !== held) {
+        try {
+          await saveIfNewer(options.keyStore, outcome.keySet);
+        } catch (e) {
+          saveError = e;
+        }
+      }
+      let decision = decide(outcome);
+      if (keyError !== undefined && outcome.state === 'rejected' && outcome.detail === 'fetch_failed') {
+        decision = decideError(keyError); // a bug in the key fetch is thrown, not swallowed
+      }
+      return saveError === undefined ? { outcome, decision } : { outcome, decision, saveError };
     },
   };
 }

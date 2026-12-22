@@ -5,7 +5,8 @@
 New entry point `@platform/licensing/adapter` (additive; the main entry is unchanged). Spec: `docs/plans/2026-12-22-licence-adapter-spec.md`.
 
 - `classifyResponse`: 2xx gives the parsed JSON; 401/403 and other 4xx throw `LicenceRefusal` (status, code), 429 `LicenceBackoff` (`retryAfterMs`), 5xx, redirects and unreadable bodies `LicenceUnavailable`.
-- `KeyStore` and `saveIfNewer` (saves only a strictly newer key set), `createMemoryKeyStore`.
+- `KeyStore` (`save(next, expectedIssuedAt)` is a compare-and-save that returns `false` on a lost race) and `saveIfNewer` (saves only a strictly newer key set; calls on one store run in order, a lost race reloads, so a revoked key cannot be trusted again by an out-of-order save), `createMemoryKeyStore`.
+- `parseRetryAfter` accepts whole seconds or an HTTP date only and caps both at 24 h. Errors carry a `licenceError` brand, so `decideError` works across two copies of the package; a raw error thrown by the transport becomes `LicenceUnavailable`; a failed key fetch keeps its class (401/403 alarm, 429 with `retryAfterMs`). `check()` returns `saveError` instead of losing the decision when the store fails; `decide` holds with an alarm on an unknown state; `grace_until` stays in `outcome.payload`, not in the decision.
 - `decide(outcome)`: grant for `active`, close ONLY for a verified `inactive`, hold for `outage` and `rejected` (alarm for every rejection except `unknown_key` with `detail: fetch_failed`). `decideError(error)`: always hold; alarm only for a refusal.
 - `createLicenceChecker({ transport, keyStore, product, clientId, installationId?, now?, skewMs? })`: `check()` wires `checkLicense`, the key chain and the store, and returns `{ outcome, decision }`; transport errors propagate to `decideError`.
 
