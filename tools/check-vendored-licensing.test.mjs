@@ -24,3 +24,16 @@ test('same bytes: exit 0', () => assert.equal(run('platform-licensing-1.2.3.tgz'
 test('one byte differs: exit 1', () => assert.equal(run('platform-licensing-1.2.3.tgz', Buffer.from('tarball byteS')).status, 1));
 test('version missing from the table: exit 2, never a pass', () => assert.equal(run('platform-licensing-9.9.9.tgz', bytes).status, 2));
 test('wrong file name: exit 2', () => assert.equal(run('other-1.2.3.tgz', bytes).status, 2));
+test('a malformed --ref is refused before any request: exit 2', () => {
+  const f = join(dir, 'platform-licensing-1.2.3.tgz');
+  writeFileSync(f, bytes);
+  for (const ref of ['a b', '../x', '', 'x;y', '-rf']) {
+    assert.equal(spawnSync(process.execPath, [script, '--ref', ref, f], { encoding: 'utf8' }).status, 2, ref);
+  }
+});
+test('--ref with --releases still reads the local table', () => {
+  const f = join(dir, 'platform-licensing-1.2.3.tgz');
+  writeFileSync(f, bytes);
+  assert.equal(spawnSync(process.execPath, [script, '--ref', 'abc123', '--releases', releases, f], { encoding: 'utf8' }).status, 0);
+});
+
