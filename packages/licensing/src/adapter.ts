@@ -242,7 +242,7 @@ export function decide(outcome: LicenseCheckOutcome): LicenceDecision {
     case 'outage':
       return { action: 'hold', alarm: false };
     case 'rejected':
-      return { action: 'hold', alarm: !(outcome.reason === 'unknown_key' && outcome.detail === 'fetch_failed') };
+      return { action: 'hold', alarm: outcome.detail !== 'fetch_failed' };
     default:
       // A state this version does not know (a newer kit, a bug): never close or open on it.
       return { action: 'hold', alarm: true };

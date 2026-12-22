@@ -107,11 +107,11 @@ export type LicenseCheckOutcome =
       reason: LicenseCheckRejection;
       keySet: KeySet;
       /**
-       * Only for `unknown_key`: `fetch_failed` when the key source could not be read (an outage, hold
+       * Only for `unknown_key` and `expired_keyset` (a trusted set past its own end; `expired_keyset` here means no newer one was found): `fetch_failed` when the key source could not be read (an outage, hold
        * state), `unknown_key` when the key is still unknown after the keys were read, or none were
        * offered (an alarm: an answer signed by a key outside the trusted chain).
        */
-      detail?: 'fetch_failed' | 'unknown_key';
+      detail?: 'fetch_failed' | 'unknown_key' | 'expired_keyset';
     };
 
 export interface CheckLicenseInput {
@@ -173,7 +173,7 @@ export async function checkLicense(input: CheckLicenseInput): Promise<LicenseChe
   const verify = () => verifySignedLicenseCheck({ signed, keySet, expected, now, skewMs: input.skewMs });
   let verdict = verify();
   let fetchFailed = false;
-  if (!verdict.ok && verdict.reason === 'unknown_key' && input.fetchKeys) {
+  if (!verdict.ok && (verdict.reason === 'unknown_key' || verdict.reason === 'expired_keyset') && input.fetchKeys) {
     const walked = await walkKeyChain({ start: keySet, fetchSince: input.fetchKeys });
     // A body that cannot be read is the key source failing too, not a verdict about the key.
     fetchFailed = walked.stopped === 'fetch_failed' || walked.stopped === 'bad_response';
@@ -183,8 +183,8 @@ export async function checkLicense(input: CheckLicenseInput): Promise<LicenseChe
     }
   }
   if (!verdict.ok) {
-    if (verdict.reason !== 'unknown_key') return { state: 'rejected', reason: verdict.reason, keySet };
-    return { state: 'rejected', reason: verdict.reason, keySet, detail: fetchFailed ? 'fetch_failed' : 'unknown_key' };
+    if (verdict.reason !== 'unknown_key' && verdict.reason !== 'expired_keyset') return { state: 'rejected', reason: verdict.reason, keySet };
+    return { state: 'rejected', reason: verdict.reason, keySet, detail: fetchFailed ? 'fetch_failed' : verdict.reason };
   }
   const { payload } = verdict;
   if (payload.result === 'active') return { state: 'active', payload, keySet };

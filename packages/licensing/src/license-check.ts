@@ -1,4 +1,4 @@
-import { findKey } from './keyset.js';
+import { findKey, keySetExpired } from './keyset.js';
 import type { KeySet } from './keyset.js';
 import { MAX_CLOCK_SKEW_MS, NONCE_PATTERN } from './request-signature.js';
 import { signPayload, verifyPayloadSignature } from './signing.js';
@@ -160,6 +160,7 @@ export type LicenseCheckRejection =
   | 'missing_signed'
   | 'bad_format'
   | 'unknown_key'
+  | 'expired_keyset'
   | 'bad_signature'
   | 'wrong_product'
   | 'wrong_client'
@@ -227,6 +228,8 @@ export function verifySignedLicenseCheck(input: VerifyLicenseCheckInput): Licens
   if (licenseCheckPayloadProblem(payload) !== null) return { ok: false, reason: 'bad_format' };
   // The key is looked up at the signing time the payload claims, as for licences: a key is
   // trusted only inside its window, and verification below proves issued_at was not altered.
+  // A key set past its own end is refused before any key is looked up; the caller refetches a newer set.
+  if (keySetExpired(keySet, t)) return { ok: false, reason: 'expired_keyset' };
   const entry = findKey(keySet, keyId, new Date(parseUtc(payload.issued_at)));
   if (!entry) return { ok: false, reason: 'unknown_key' };
   if (!verifyPayloadSignature(payload, signature, entry.public_key)) {

@@ -65,7 +65,14 @@ export function signKeySet(payload: KeySetPayload, signer: Signer): SignedKeySet
   return signPayload(payload, signer);
 }
 
-export type KeySetRejection = 'bad_format' | 'unknown_key' | 'bad_signature' | 'stale_keyset';
+export type KeySetRejection = 'bad_format' | 'unknown_key' | 'bad_signature' | 'stale_keyset' | 'expired_keyset';
+
+/** Whether `keySet` has an `expires_at` that `nowMs` has reached. A malformed stored value counts as expired (fail closed). */
+export function keySetExpired(keySet: KeySet, nowMs: number): boolean {
+  if (keySet.expires_at === undefined) return false;
+  const at = typeof keySet.expires_at === 'string' ? parseUtc(keySet.expires_at) : NaN;
+  return !(nowMs < at);
+}
 
 export type KeySetAcceptance =
   | { ok: true; keySet: KeySet }
@@ -85,7 +92,9 @@ export type KeySetAcceptance =
  * stored trust is corrupt, and comparing against NaN would switch the replay
  * guard off.
  */
-export function acceptKeySet(signed: unknown, trusted: KeySet): KeySetAcceptance {
+export function acceptKeySet(signed: unknown, trusted: KeySet, now?: Date): KeySetAcceptance {
+  const nowMs = now === undefined ? undefined : Date.prototype.getTime.call(now);
+  if (nowMs !== undefined && Number.isNaN(nowMs)) throw new TypeError('now is an invalid Date');
   const trustedMs = typeof trusted.issued_at === 'string' ? parseUtc(trusted.issued_at) : NaN;
   if (Number.isNaN(trustedMs)) {
     throw new TypeError('trusted.issued_at is not a UTC ISO 8601 timestamp');
@@ -116,5 +125,10 @@ export function acceptKeySet(signed: unknown, trusted: KeySet): KeySetAcceptance
   // same set again, or a second set issued in the same instant.
   if (!(issuedMs > trustedMs)) return bad('stale_keyset');
 
-  return { ok: true, keySet: { issued_at: valid.issued_at, keys: valid.keys } };
+  // Only when a clock is given: the walk over a chain of sets passes none, because an old set in the chain may be
+  // past its end while a later one is current; the verifiers refuse an expired final set (expired_keyset).
+  // The TRUSTED set's own expiry is never looked at here: an expired set must still be able to accept its successor.
+  if (nowMs !== undefined && valid.expires_at !== undefined && !(nowMs < parseUtc(valid.expires_at))) return bad('expired_keyset');
+
+  return { ok: true, keySet: valid.expires_at === undefined ? { issued_at: valid.issued_at, keys: valid.keys } : { issued_at: valid.issued_at, keys: valid.keys, expires_at: valid.expires_at } };
 }
