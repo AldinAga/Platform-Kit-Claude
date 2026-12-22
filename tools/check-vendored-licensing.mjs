@@ -2,14 +2,16 @@
 // No install needed (Node 20+). From a consumer repo:
 //   curl -fsSL https://raw.githubusercontent.com/AldinAga/Platform-Kit-Claude/master/tools/check-vendored-licensing.mjs | node --input-type=module - vendor/platform/platform-licensing-0.5.2.tgz
 // The version comes from the file name; the expected sha512 from releases.json in the kit
-// (fetched from master, or --releases <path> for a local copy). Exit 0 match, 1 mismatch,
+// (fetched from master, from `--ref <commit SHA or tag>` so the check does not depend on a moving branch,
+// or `--releases <path>` for a local copy). Exit 0 match, 1 mismatch,
 // 2 usage error or version not in releases.json (an unknown version is never a pass).
 // @author Ald1n <https://ald1n.com>
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
-const RAW = 'https://raw.githubusercontent.com/AldinAga/Platform-Kit-Claude/master/releases.json';
+const raw = (ref) => `https://raw.githubusercontent.com/AldinAga/Platform-Kit-Claude/${ref}/releases.json`;
+const REF = /^[0-9A-Za-z][0-9A-Za-z._-]{0,99}$/;
 
 function expectedFor(releases, file) {
   const m = /^platform-licensing-(\d+\.\d+\.\d+)\.tgz$/.exec(basename(file));
@@ -22,14 +24,20 @@ function expectedFor(releases, file) {
 async function main(argv) {
   const i = argv.indexOf('--releases');
   const local = i >= 0 ? argv.splice(i, 2)[1] : null;
+  const ri = argv.indexOf('--ref');
+  const ref = ri >= 0 ? argv.splice(ri, 2)[1] : 'master';
+  if (!REF.test(ref ?? '')) {
+    console.error('--ref must be a commit SHA, tag or branch name');
+    return 2;
+  }
   const [file] = argv;
   if (!file) {
-    console.error('usage: node check-vendored-licensing.mjs [--releases <releases.json>] <platform-licensing-x.y.z.tgz>');
+    console.error('usage: node check-vendored-licensing.mjs [--ref <sha>] [--releases <releases.json>] <platform-licensing-x.y.z.tgz>');
     return 2;
   }
   let releases;
   try {
-    releases = JSON.parse(local ? readFileSync(local, 'utf8') : await (await fetch(RAW)).text());
+    releases = JSON.parse(local ? readFileSync(local, 'utf8') : await (await fetch(raw(ref))).text());
   } catch (e) {
     console.error(`cannot read releases.json: ${e.message}`);
     return 2;
