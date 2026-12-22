@@ -390,6 +390,98 @@
     {
       "input": "1234,50\n",
       "output": 123450
+    },
+    {
+      "input": "1234,50\ndin.",
+      "output": null
+    },
+    {
+      "input": "1234,50\tRSD",
+      "output": null
+    },
+    {
+      "input": "1234,50  din.",
+      "output": null
+    },
+    {
+      "input": "0.001",
+      "output": null
+    },
+    {
+      "input": "0.500",
+      "output": null
+    },
+    {
+      "input": "01.234",
+      "output": null
+    },
+    {
+      "input": "000.001",
+      "output": null
+    },
+    {
+      "input": "007",
+      "output": null
+    },
+    {
+      "input": "00",
+      "output": null
+    },
+    {
+      "input": "1.234,50 din.",
+      "output": 123450
+    },
+    {
+      "input": "1.234,50 DIN.",
+      "output": 123450
+    },
+    {
+      "input": "1234,50 rsd",
+      "output": 123450
+    },
+    {
+      "input": "1234,50 Din",
+      "output": 123450
+    },
+    {
+      "input": "-1.234,50",
+      "output": -123450
+    },
+    {
+      "input": "-1234,5 RSD",
+      "output": -123450
+    },
+    {
+      "input": "007,00",
+      "output": null
+    },
+    {
+      "input": "0,5",
+      "output": 50
+    },
+    {
+      "input": "1.234,50 din..",
+      "output": null
+    },
+    {
+      "input": "din.",
+      "output": null
+    },
+    {
+      "input": "-",
+      "output": null
+    },
+    {
+      "input": "1.2345",
+      "output": null
+    },
+    {
+      "input": "12.345",
+      "output": 1234500
+    },
+    {
+      "input": "12.345,67",
+      "output": 1234567
     }
   ],
   "dates": [
@@ -442,6 +534,31 @@
       "iso": "2024-02-29T23:30:00Z",
       "date": "01.03.2024.",
       "dateTime": "01.03.2024. 00:30"
+    },
+    {
+      "iso": "1970-01-01T00:00:00Z",
+      "date": "01.01.1970.",
+      "dateTime": "01.01.1970. 01:00"
+    },
+    {
+      "iso": "2100-03-28T01:00:00Z",
+      "date": "28.03.2100.",
+      "dateTime": "28.03.2100. 03:00"
+    },
+    {
+      "iso": "2100-07-01T12:00:00Z",
+      "date": "01.07.2100.",
+      "dateTime": "01.07.2100. 14:00"
+    },
+    {
+      "iso": "2999-12-31T23:30:00Z",
+      "date": "01.01.3000.",
+      "dateTime": "01.01.3000. 00:30"
+    },
+    {
+      "iso": "1900-01-01T00:00:00Z",
+      "date": "01.01.1900.",
+      "dateTime": "01.01.1900. 01:00"
     },
     {
       "iso": "2026-07-01T22:00:00Z",
@@ -571,13 +688,33 @@
       "form": "other"
     },
     {
+      "n": 1.1,
+      "form": "other"
+    },
+    {
       "n": 1.5,
+      "form": "other"
+    },
+    {
+      "n": 2.2,
       "form": "other"
     },
     {
       "n": 2.5,
       "form": "other"
     }
+  ],
+  "datesRefused": [
+    "2026-11-03T10:00:00",
+    "2026-11-03",
+    "nope",
+    "",
+    "0999-06-01T12:00:00Z",
+    "3000-01-01T00:00:00Z",
+    "1800-01-01T12:00:00Z",
+    null,
+    null,
+    {}
   ],
   "paymentLabels": [
     {
@@ -614,10 +751,22 @@
     },
     {
       "method": "bank_transfer",
-      "label": null
+      "label": "Virman"
+    },
+    {
+      "method": "online",
+      "label": "Online"
     },
     {
       "method": "other",
+      "label": "Ostalo"
+    },
+    {
+      "method": "Cash",
+      "label": null
+    },
+    {
+      "method": "cheque",
       "label": null
     },
     {

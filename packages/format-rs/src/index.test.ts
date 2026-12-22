@@ -38,6 +38,45 @@ describe('beyond the vectors', () => {
       for (const symbol of ['din.', 'RSD'] as const) expect(parseRsdInput(formatRsd(minor, { symbol }))).toBe(minor);
     }
   });
+  it('refuses dates it would read differently per host or era', () => {
+    for (const bad of v.datesRefused) expect(() => formatDate(bad)).toThrow();
+    for (const bad of v.datesRefused) expect(() => formatDateTime(bad)).toThrow();
+    expect(formatDate('2026-11-03T10:00:00+01:00')).toBe('03.11.2026.');
+    expect(formatDate('2026-11-03T23:30:00-05:00')).toBe('04.11.2026.');
+  });
+  it('NaN and Invalid Date throw RangeError, other types TypeError', () => {
+    expect(() => formatDate(NaN)).toThrow('invalid date');
+    expect(() => formatDate(new Date('x'))).toThrow('invalid date');
+    expect(() => formatDate(null as never)).toThrow(TypeError);
+    expect(() => formatDate({} as never)).toThrow(TypeError);
+  });
+  it('the Intl formatter is built once, then reused', () => {
+    const real = Intl.DateTimeFormat;
+    let built = 0;
+    (Intl as any).DateTimeFormat = function (...a: unknown[]) { built++; return new (real as any)(...a); };
+    try { formatDate(0); formatDate(1e12); formatDateTime(2e12); } finally { (Intl as any).DateTimeFormat = real; }
+    expect(built).toBeLessThanOrEqual(1);
+  });
+  it('-0 formats as zero', () => {
+    expect(formatRsd(-0, { symbol: 'din.' })).toBe('0,00\u00a0din.');
+    expect(parseRsdInput('-0')).toBe(0);
+    expect(Object.is(parseRsdInput('-0,00'), 0)).toBe(true);
+  });
+  it('property: parse(format(x)) = x for 5000 pseudo-random amounts', () => {
+    let a = 20261222;
+    const rnd = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    for (let i = 0; i < 5000; i++) {
+      const digits = 1 + Math.floor(rnd() * 15);
+      const minor = Math.floor(rnd() * 10 ** digits) * (rnd() < 0.3 ? -1 : 1);
+      const symbol = rnd() < 0.5 ? 'din.' : 'RSD';
+      expect(parseRsdInput(formatRsd(minor, { symbol }))).toBe(minor === 0 ? 0 : minor);
+    }
+  });
+  it('importing and formatting amounts does not touch Intl', () => {
+    const real = Intl.DateTimeFormat;
+    (Intl as any).DateTimeFormat = function () { throw new RangeError('no tz data'); };
+    try { expect(formatRsd(100, { symbol: 'RSD' })).toBe('1,00\u00a0RSD'); } finally { (Intl as any).DateTimeFormat = real; }
+  });
   it('an invalid date throws', () => {
     expect(() => formatDate('nope')).toThrow(RangeError);
     expect(() => formatDateTime(NaN)).toThrow(RangeError);
