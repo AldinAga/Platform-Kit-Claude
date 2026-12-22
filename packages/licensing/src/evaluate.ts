@@ -183,11 +183,16 @@ function nextWatermark(stored: string | null | undefined, baseMs: number, nowMs:
  * Lowers the watermark to a time the caller has PROVEN: the `issued_at` of a signed licence-check answer that
  * `verifySignedLicenseCheck` accepted (its nonce is the one just sent, so it is the real time within the skew),
  * never the local clock or an unsigned server header. Recovery after a clock was set far ahead or corrected back.
- * Memory without a watermark, or with one at or below the given time, is returned as it is.
+ * Memory without a watermark, or with one at or below the given time, is returned as it is, and so is memory whose
+ * `maxIssuedAt` is later than the given time.
  */
 export function acceptTrustedTime(memory: VerifierMemory, trustedTime: string): VerifierMemory {
   const trustedMs = parseUtc(trustedTime);
   if (Number.isNaN(trustedMs)) throw new TypeError('trustedTime is not a UTC ISO 8601 timestamp');
   const markMs = checkMemoryTimestamp('highestNow', memory.highestNow ?? null);
+  // A time before the newest licence ever seen cannot be the real time (that licence was signed then): refuse it, so a
+  // stale or replayed answer cannot pull the watermark below what the licences already prove.
+  const issuedMs = checkMemoryTimestamp('maxIssuedAt', memory.maxIssuedAt);
+  if (trustedMs < issuedMs) return memory;
   return markMs > trustedMs ? { ...memory, highestNow: trustedTime } : memory;
 }
