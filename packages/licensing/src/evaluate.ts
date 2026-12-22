@@ -165,8 +165,10 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
   };
 }
 
-// Cap 1 ms past grace_until: the licence is EXPIRED at the cap, so a clock set back never reads GRACE again, and a
-// clock that was once far ahead cannot lock the licence beyond its own end.
+// Cap 1 ms past grace_until: once the cap is written the licence is EXPIRED and a clock set back never reads GRACE
+// again, and a clock that was once far ahead cannot lock the licence beyond its own end. Limit of the protection: the
+// cap is written only by an evaluation that sees the clock at or past it, and other writes only every WATERMARK_STEP_MS,
+// so a clock that is put back before each such evaluation (about every 69 min) never stores the watermark.
 function nextWatermark(stored: string | null | undefined, baseMs: number, nowMs: number, graceMs: number): string | null {
   const cap = graceMs + 1;
   const candidate = Math.min(nowMs, cap);
