@@ -14,8 +14,8 @@ const raw = (ref) => `https://raw.githubusercontent.com/AldinAga/Platform-Kit-Cl
 const REF = /^[0-9A-Za-z][0-9A-Za-z._-]{0,99}$/;
 
 function expectedFor(releases, file) {
-  const m = /^platform-(licensing|money|fiscal-rs|onboarding)-(\d+\.\d+\.\d+)\.tgz$/.exec(basename(file));
-  if (!m) return { error: `${file}: expected a file named platform-<licensing|money|fiscal-rs|onboarding>-<x.y.z>.tgz` };
+  const m = /^platform-(licensing|money|fiscal-rs|onboarding|legal-ids-rs)-(\d+\.\d+\.\d+)\.tgz$/.exec(basename(file));
+  if (!m) return { error: `${file}: expected a file named platform-<licensing|money|fiscal-rs|onboarding|legal-ids-rs>-<x.y.z>.tgz` };
   const name = `platform-${m[1]}`;
   const expected = releases?.[name]?.[m[2]];
   if (typeof expected !== 'string') return { error: `${name} ${m[2]} is not in releases.json` };
