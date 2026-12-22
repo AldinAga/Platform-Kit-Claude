@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import { acceptKeySet, signKeySet, type KeySet, type SignedKeySet } from './keyset.js';
-import { EMPTY_MEMORY, evaluateLicense } from './evaluate.js';
+import { EMPTY_MEMORY, evaluateLicense, type LicenseEvaluation, type VerifierMemory } from './evaluate.js';
 import { createAccessResolver } from './resolver.js';
 import { generateSigningKeyPair, signLicense } from './signing.js';
 import { signLicenseCheck, verifySignedLicenseCheck, type LicenseCheckPayload } from './license-check.js';
 import type { LicensePayload, Signer } from './types.js';
+
+/**
+ * Wires the clock-rollback cases to the product's own licence path. Without it they run against the library with an
+ * in-memory store of its own (they then check the installed version only). With it they prove the PRODUCT keeps the
+ * verifier memory between evaluations: a product that does not persist the memory it gets back fails them.
+ */
+export interface LicenseContractOptions {
+  /** The product's real evaluation: load its stored memory, call `evaluateLicense`, store the memory it returns (when not INVALID). */
+  evaluate?: (input: { envelope: unknown; installationId: string; keySet: KeySet; now: Date }) => LicenseEvaluation | Promise<LicenseEvaluation>;
+  /** Empties the product's stored verifier memory (and licence record, if the product keeps one). Required with `evaluate`. */
+  reset?: () => void | Promise<void>;
+}
 
 /** The slice of a test runner the suite needs; Vitest's and Jest's `describe`/`it` fit as they are. */
 export interface LicenseContractTestApi {
@@ -49,7 +61,7 @@ function licenseAt(issued: string, validUntil: string, graceUntil: string, o: Pa
  *
  * Asserts with node:assert and takes `describe`/`it` from the caller (default: the runner's globals).
  */
-export function runLicenseContract(t?: LicenseContractTestApi): void {
+export function runLicenseContract(t?: LicenseContractTestApi, options: LicenseContractOptions = {}): void {
   const g = globalThis as unknown as Partial<LicenseContractTestApi>;
   const describe = t?.describe ?? g.describe;
   const it = t?.it ?? g.it;
@@ -206,6 +218,44 @@ export function runLicenseContract(t?: LicenseContractTestApi): void {
         const lic = signLicense({ ...baseLicense.payload, subscription_status: status }, root);
         assert.equal(evalAt(lic, pinned, '2026-03-10T08:00:00Z').state, 'EXPIRED', status);
       }
+    });
+  });
+
+  describe('local clock contract', () => {
+    if (options.evaluate && !options.reset) throw new Error('runLicenseContract: `evaluate` needs `reset` (an empty memory before each case)');
+    let own: VerifierMemory = { ...EMPTY_MEMORY };
+    const evaluate = options.evaluate ?? (({ envelope, installationId, keySet, now }) => {
+      const r = evaluateLicense({ envelope, installationId, keySet, memory: own, now });
+      if (r.state !== 'INVALID') own = r.memory;
+      return r;
+    });
+    const fresh = async () => {
+      own = { ...EMPTY_MEMORY };
+      await options.reset?.();
+    };
+    const lic = signLicense(licenseAt('2026-03-01T08:00:00Z', '2026-03-31T08:00:00Z', '2026-04-07T08:00:00Z'), root);
+    const at = async (now: string) => evaluate({ envelope: lic, installationId: INSTALLATION, keySet: pinned, now: new Date(now) });
+    const dead = (r: LicenseEvaluation) => r.state === 'INVALID' || r.state === 'EXPIRED';
+
+    it('an expired licence does not come back when the clock is set back into its valid period', async () => {
+      await fresh();
+      assert.equal((await at('2026-03-20T08:00:00Z')).state, 'VALID');
+      assert.equal((await at('2026-04-10T08:00:00Z')).state, 'EXPIRED');
+      const back = await at('2026-03-25T08:00:00Z');
+      assert.ok(dead(back), `a clock set back revived an expired licence (${back.state}): the product must store the memory evaluateLicense returns`);
+    });
+
+    it('grace does not come back after expiry', async () => {
+      await fresh();
+      assert.equal((await at('2026-04-01T08:00:00Z')).state, 'GRACE');
+      assert.equal((await at('2026-04-10T08:00:00Z')).state, 'EXPIRED');
+      assert.ok(dead(await at('2026-04-02T08:00:00Z')), 'grace came back after expiry');
+    });
+
+    it('an expired licence stays expired when the clock is put back by less than the tolerance', async () => {
+      await fresh();
+      assert.equal((await at('2026-04-10T08:00:00Z')).state, 'EXPIRED');
+      assert.ok(dead(await at('2026-04-07T07:55:00Z')), 'a small clock rollback reopened the grace period');
     });
   });
 

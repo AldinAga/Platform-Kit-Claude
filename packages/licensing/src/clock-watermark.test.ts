@@ -109,4 +109,10 @@ describe('local clock watermark: setting the clock back never revives or extends
   it('reaching the cap is written even when less than a step has passed, so expiry cannot be undone', () => {
     expect(session(['2026-04-06T23:45:00Z', '2026-04-07T00:00:01Z', '2026-04-06T23:55:00Z'])).toEqual(['GRACE', 'EXPIRED', 'EXPIRED']);
   });
+  it('acceptTrustedTime refuses a time older than the newest licence seen (maxIssuedAt)', () => {
+    const mem = { ...EMPTY_MEMORY, maxIssuedAt: '2026-03-20T00:00:00Z', highestNow: '2026-03-25T00:00:00.000Z' };
+    expect(acceptTrustedTime(mem, '2026-03-19T00:00:00Z')).toBe(mem);
+    expect(acceptTrustedTime(mem, '2026-03-20T00:00:00Z').highestNow).toBe('2026-03-20T00:00:00Z'); // equal is real time
+    expect(() => acceptTrustedTime({ ...mem, maxIssuedAt: 'garbage' }, '2026-03-21T00:00:00Z')).toThrow(TypeError);
+  });
 });
