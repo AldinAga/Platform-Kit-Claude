@@ -67,8 +67,17 @@ table as a table-driven test, and the monotonic store with two concurrent checks
 
 - A shared key store MUST implement compare-and-save (`save(next, expectedIssuedAt)` returns `false` on a lost race): serialisation
   is per store object only. `saveKeySet` tells `saved`, `not_newer` and `lost_race`; `check()` reports `save_lost_race`.
-- Waits are clamped to [0, 24 h] everywhere (parser, `LicenceBackoff`, `decideError`); a 0 is the product's to floor.
+- Waits are clamped to [0, 24 h] everywhere (parser, `LicenceBackoff`, `decideError`); a Retry-After of 0 or a past date is `null`, so the product's own default applies.
 - `storeTimeoutMs` (default 15 s) bounds each store load and save.
 - `decision.cause` carries the underlying error of an outage; `checker.decideError` raises the alarm on the 3rd consecutive outage
   (`alarmAfterUnavailable`), and any answered check resets the count.
 
+## Added after review 4
+
+- `check()` decides first and waits for the key save at most one `storeTimeoutMs`; a stuck store chain delays a `close` by at most one
+  `storeTimeoutMs` (15 s by default), not by the whole queue. With `storeTimeoutMs: null` the delay is unbounded. A save that goes on
+  after the wait is not reported (its outcome is lost), only the timeout is.
+- Worst case to a decision: one load plus one save wait, 2 x `storeTimeoutMs` (30 s by default), plus the transport. The
+  6 x timeout of `saveKeySet` is the inner bound of one queued save, not of `check()`.
+- `LicenceUnavailable.cause` is `{ name, message, code }` only (`safeCause`): never the raw client error with its headers.
+- `KeyStore.save` returns `boolean`; a store shared between processes must do the comparison in `save`.
