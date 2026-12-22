@@ -30,7 +30,7 @@ import { runLicenseContract } from '@platform/licensing/contract';
 runLicenseContract({ describe, it });
 ```
 
-Blok "local clock contract" (3 slučaja, od sledeće verzije) proverava zaštitu od vraćanja sata. Bez opcija
+Blok "local clock contract" (4 slučaja, od sledeće verzije) proverava zaštitu od vraćanja sata. Bez opcija
 proverava samo biblioteku. Proizvod ga vezuje za svoj stvarni put licence, pa pada ako ne čuva memoriju koju
 `evaluateLicense` vrati (ni samo tri polja bez `highestNow`):
 
@@ -40,8 +40,14 @@ runLicenseContract({ describe, it }, {
   evaluate: ({ envelope, installationId, keySet, now }) => myLicenceEvaluate(envelope, installationId, keySet, now),
   // isprazni sačuvanu memoriju pre svakog slučaja
   reset: () => myStore.clearVerifierMemory(),
+  // simuliraj restart procesa: odbaci sve u RAM-u (keš memorije), sledeći evaluate čita iz trajnog skladišta
+  restart: () => myStore.dropCaches(),
 });
 ```
+
+`it` može da vrati Promise (async skladište). Posle svake evaluacije poziva se `restart`, pa proizvod koji memoriju drži samo u
+RAM-u pada. Slučaj oporavka traži da novija potpisana licenca ukine watermark ostavljen pogrešnim satom: skladište koje
+spaja po većoj vrednosti (`max`) taj slučaj ne prolazi, jer mu `highestNow` ostaje visok.
 
 Od 0.5.0 test ima i treći blok, "signed licence check contract" (18 slučajeva), za potpisani odgovor
 `POST /v1/licenses/check` iz Admin Panel `docs/contracts/signed-license-check.md`.

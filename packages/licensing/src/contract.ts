@@ -16,12 +16,17 @@ export interface LicenseContractOptions {
   evaluate?: (input: { envelope: unknown; installationId: string; keySet: KeySet; now: Date }) => LicenseEvaluation | Promise<LicenseEvaluation>;
   /** Empties the product's stored verifier memory (and licence record, if the product keeps one). Required with `evaluate`. */
   reset?: () => void | Promise<void>;
+  /**
+   * Simulates a process restart: drops everything the product holds in RAM, so the next `evaluate` must read the memory
+   * from the product's durable store. Required with `evaluate`. A product that keeps the memory only in RAM fails.
+   */
+  restart?: () => void | Promise<void>;
 }
 
 /** The slice of a test runner the suite needs; Vitest's and Jest's `describe`/`it` fit as they are. */
 export interface LicenseContractTestApi {
   describe(name: string, fn: () => void): void;
-  it(name: string, fn: () => void): void;
+  it(name: string, fn: () => void | Promise<void>): void;
 }
 
 const INSTALLATION = 'inst-contract';
@@ -222,7 +227,7 @@ export function runLicenseContract(t?: LicenseContractTestApi, options: LicenseC
   });
 
   describe('local clock contract', () => {
-    if (options.evaluate && !options.reset) throw new Error('runLicenseContract: `evaluate` needs `reset` (an empty memory before each case)');
+    if (options.evaluate && !(options.reset && options.restart)) throw new Error('runLicenseContract: `evaluate` needs `reset` (an empty memory before each case) and `restart` (drop the RAM)');
     let own: VerifierMemory = { ...EMPTY_MEMORY };
     const evaluate = options.evaluate ?? (({ envelope, installationId, keySet, now }) => {
       const r = evaluateLicense({ envelope, installationId, keySet, memory: own, now });
@@ -234,7 +239,14 @@ export function runLicenseContract(t?: LicenseContractTestApi, options: LicenseC
       await options.reset?.();
     };
     const lic = signLicense(licenseAt('2026-03-01T08:00:00Z', '2026-03-31T08:00:00Z', '2026-04-07T08:00:00Z'), root);
-    const at = async (now: string) => evaluate({ envelope: lic, installationId: INSTALLATION, keySet: pinned, now: new Date(now) });
+    // A licence issued after the first one (a renewal): its issued_at is signed proof of the real time.
+    const renewed = signLicense(licenseAt('2026-03-20T12:00:00Z', '2026-04-19T12:00:00Z', '2026-04-26T12:00:00Z', { revision: 2 }), root);
+    // Every evaluation is followed by a restart: only what the product stored durably survives.
+    const at = async (now: string, envelope: unknown = lic) => {
+      const r = await evaluate({ envelope, installationId: INSTALLATION, keySet: pinned, now: new Date(now) });
+      await options.restart?.();
+      return r;
+    };
     const dead = (r: LicenseEvaluation) => r.state === 'INVALID' || r.state === 'EXPIRED';
 
     it('an expired licence does not come back when the clock is set back into its valid period', async () => {
@@ -250,6 +262,17 @@ export function runLicenseContract(t?: LicenseContractTestApi, options: LicenseC
       assert.equal((await at('2026-04-01T08:00:00Z')).state, 'GRACE');
       assert.equal((await at('2026-04-10T08:00:00Z')).state, 'EXPIRED');
       assert.ok(dead(await at('2026-04-02T08:00:00Z')), 'grace came back after expiry');
+    });
+
+    it('the memory survives a restart, and a newer signed licence ends a watermark left by a wrong clock', async () => {
+      await fresh();
+      assert.equal((await at('2026-03-10T08:00:00Z')).state, 'VALID');
+      assert.equal((await at('2026-03-25T08:00:00Z')).state, 'VALID'); // clock set far ahead
+      const locked = await at('2026-03-20T12:30:00Z'); // put right: the watermark stands
+      assert.deepEqual(locked, { state: 'INVALID', reason: 'clock_rollback' }, 'the clock watermark was not kept across a restart');
+      const renewedAt = await at('2026-03-20T12:30:00Z', renewed);
+      assert.equal(renewedAt.state, 'VALID', 'a newer signed licence must end the watermark: a store that merges by the larger value keeps it');
+      assert.equal((await at('2026-03-20T12:31:00Z', renewed)).state, 'VALID');
     });
 
     it('an expired licence stays expired when the clock is put back by less than the tolerance', async () => {

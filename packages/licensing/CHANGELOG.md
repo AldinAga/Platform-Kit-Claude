@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- `runLicenseContract(t, { evaluate, reset })`: a "local clock contract" block of 3 cases (an expired licence does not come back after the clock is set back; grace does not come back; a small rollback does not reopen grace). With `evaluate` wired to the product's real licence path it fails a product that does not persist the verifier memory, or persists only the three old fields. Without options it checks the library with its own in-memory store. Not vectors: the cases need a store between evaluations, so a JSON file cannot carry them.
+- Contract, clock block: new `restart` option (required with `evaluate`, with `reset`): called after every evaluation, so a product that keeps the memory only in RAM fails. New case: after a clock set far ahead and put right, the product is locked (`clock_rollback`) and a newer signed licence recovers it; a store that merges the memory by the larger value fails exactly this case. `it` may return a Promise and `reset`/`restart`/`evaluate` may be async.
+
+- `runLicenseContract(t, { evaluate, reset })`: a "local clock contract" block of 4 cases (an expired licence does not come back after the clock is set back; grace does not come back; a small rollback does not reopen grace). With `evaluate` wired to the product's real licence path it fails a product that does not persist the verifier memory, or persists only the three old fields. Without options it checks the library with its own in-memory store. Not vectors: the cases need a store between evaluations, so a JSON file cannot carry them.
 - `acceptTrustedTime` refuses (returns the memory unchanged) a time older than `memory.maxIssuedAt`: it cannot be the real time, the newest licence was signed after it.
 
 ## 0.9.1
