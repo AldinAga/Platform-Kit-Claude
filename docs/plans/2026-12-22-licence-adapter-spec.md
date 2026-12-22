@@ -74,8 +74,9 @@ table as a table-driven test, and the monotonic store with two concurrent checks
 
 ## Added after review 4
 
-- `check()` decides first and waits for the key save at most one `storeTimeoutMs`; a stuck store chain cannot delay a `close`
-  (the save goes on in the background and shows up as `saveError`). With `storeTimeoutMs: null` that guarantee is off.
+- `check()` decides first and waits for the key save at most one `storeTimeoutMs`; a stuck store chain delays a `close` by at most one
+  `storeTimeoutMs` (15 s by default), not by the whole queue. With `storeTimeoutMs: null` the delay is unbounded. A save that goes on
+  after the wait is not reported (its outcome is lost), only the timeout is.
 - Worst case to a decision: one load plus one save wait, 2 x `storeTimeoutMs` (30 s by default), plus the transport. The
   6 x timeout of `saveKeySet` is the inner bound of one queued save, not of `check()`.
 - `LicenceUnavailable.cause` is `{ name, message, code }` only (`safeCause`): never the raw client error with its headers.

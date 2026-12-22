@@ -40,14 +40,18 @@ export interface SafeCause {
   name: string;
   message: string;
   code?: string | number;
+  /** One level of `cause` (for example `fetch failed` caused by ECONNREFUSED), sanitised the same way. */
+  cause?: SafeCause;
 }
 
 /** Only name, message and code of an error: nothing a client library attached (config, headers, response). */
-export function safeCause(e: unknown): SafeCause {
+export function safeCause(e: unknown, depth = 1): SafeCause {
   if (typeof e !== 'object' || e === null) return { name: typeof e, message: String(e).slice(0, 200) };
   const r = e as { name?: unknown; message?: unknown; code?: unknown };
   const out: SafeCause = { name: typeof r.name === 'string' ? r.name : 'Error', message: typeof r.message === 'string' ? r.message.slice(0, 500) : '' };
   if (typeof r.code === 'string' || typeof r.code === 'number') out.code = r.code;
+  const inner = (e as { cause?: unknown }).cause;
+  if (depth > 0 && inner !== undefined && inner !== null) out.cause = safeCause(inner, depth - 1);
   return out;
 }
 
@@ -184,7 +188,7 @@ export function saveKeySet(store: KeyStore, next: KeySet, options: { timeoutMs?:
       if (cancelled) throw new Error('key store save cancelled: it waited too long behind another call');
       const held = await guard(() => store.load(), 'load');
       if (!(parseUtc(next.issued_at) > parseUtc(held.issued_at))) return 'not_newer';
-      if ((await guard(() => store.save(next, held.issued_at), 'save')) !== false) return 'saved'; // false only: a store that answers nothing is not trusted to have failed
+      if ((await guard(() => store.save(next, held.issued_at), 'save')) === true) return 'saved'; // only an explicit true: undefined (a store that forgot to answer) is a loud lost_race
     }
     return 'lost_race';
   };
@@ -253,7 +257,7 @@ export function decideError(error: unknown): LicenceDecision {
       // Clamped again here: a branded object from another copy (or forged) is not trusted to be in range.
       return { action: 'hold', alarm: false, retryAfterMs: clampWait((error as { retryAfterMs?: unknown }).retryAfterMs) };
     }
-    return error.cause === undefined ? { action: 'hold', alarm: false } : { action: 'hold', alarm: false, cause: error.cause };
+    return error.cause === undefined ? { action: 'hold', alarm: false } : { action: 'hold', alarm: false, cause: safeCause(error.cause) }; // also for a branded error built elsewhere
   }
   throw error; // not ours: a bug, not an outage
 }
@@ -373,7 +377,7 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
           const status = await withTimeout(saving, storeTimeoutMs, 'save (outer)');
           if (status === 'lost_race') saveError = Object.assign(new Error('save_lost_race'), { code: 'save_lost_race' });
         } catch (e) {
-          saveError = e;
+          saveError = safeCause(e); // a store error may carry credentials or paths: name, message and code only
         }
       }
       return saveError === undefined ? { outcome, decision } : { outcome, decision, saveError };

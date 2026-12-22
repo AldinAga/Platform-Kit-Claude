@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.1
+
+First release of `@platform/licensing/adapter` meant for products (0.7.0 was never adopted; keep it out of new work).
+
+BREAKING compared with 0.7.0 (nobody consumed it):
+
+- `KeyStore.save` returns `boolean | Promise<boolean>`; only an explicit `true` means saved. A store that answers nothing is a `lost_race` (loud), no longer "saved".
+- `LicenceUnavailable.cause`, `decision.cause` and `saveError` are sanitised `{ name, message, code, cause? }` (`safeCause`, one level deep), never the raw client error.
+- `check()` decides first and waits for the key save at most one `storeTimeoutMs` (with `storeTimeoutMs: null`, without limit); the outcome of a save that runs on after that is not reported.
+
 ## 0.7.0
 
 New entry point `@platform/licensing/adapter` (additive; the main entry is unchanged). Spec: `docs/plans/2026-12-22-licence-adapter-spec.md`.

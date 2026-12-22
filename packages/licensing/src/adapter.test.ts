@@ -13,6 +13,7 @@ import {
   saveIfNewer,
   saveKeySet,
   safeCause,
+  type SafeCause,
   type KeyStore,
   type TransportResponse,
 } from './adapter.js';
@@ -562,6 +563,7 @@ describe('wait values and causes', () => {
 
 describe('round four', () => {
   const never = () => new Promise<boolean>(() => undefined);
+  const A2: KeySet = { issued_at: '2026-12-20T00:00:00Z', keys: next.keys };
 
   it('a stuck store chain cannot delay a close: the decision comes after one outer timeout, not six', async () => {
     const suspended = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) => {
@@ -631,6 +633,55 @@ describe('round four', () => {
     };
     const r = await createLicenceChecker({ transport, keyStore: createMemoryKeyStore(root), product: 'hotel', clientId: 'c-1', now: () => now }).check();
     expect(r.decision).toMatchObject({ action: 'hold', cause: { name: 'ServerError' } });
+  });
+
+  it('a branded error built elsewhere (another copy of the package) cannot smuggle a raw cause through decideError', () => {
+    const axiosLike = Object.assign(new Error('Request failed'), { code: 'ECONNRESET', config: { headers: { Authorization: 'Bearer SECRET' } } });
+    const foreign = Object.assign(new Error('x'), { licenceError: 'unavailable', cause: axiosLike });
+    const d = decideError(foreign);
+    expect(d.cause).toEqual({ name: 'Error', message: 'Request failed', code: 'ECONNRESET' });
+    expect(JSON.stringify(d)).not.toMatch(/SECRET|Authorization/);
+  });
+
+  it('a store error returned as saveError is sanitised too', async () => {
+    const leaky = Object.assign(new Error('disk'), { config: { headers: { Authorization: 'Bearer SECRET' } } });
+    const store: KeyStore = { load: () => root, save: () => { throw leaky; } };
+    const r = await createLicenceChecker({ transport: centre2(), keyStore: store, product: 'hotel', clientId: 'c-1', now: () => now }).check();
+    expect(r.saveError).toEqual({ name: 'Error', message: 'disk' });
+  });
+
+  it('a save that answers nothing (undefined) is not "saved": it is a loud lost_race', async () => {
+    const store = { load: () => root, save: () => undefined } as unknown as KeyStore;
+    expect(await saveKeySet(store, A2)).toBe('lost_race');
+    expect(await saveIfNewer(store, A2)).toBe(false);
+    const r = await createLicenceChecker({ transport: centre2(), keyStore: store, product: 'hotel', clientId: 'c-1', now: () => now }).check();
+    expect((r.saveError as { code: string }).code).toBe('save_lost_race');
+  });
+
+  it('a call that gave up waiting behind a stuck call never touches the store afterwards (cancelled)', async () => {
+    let loads = 0;
+    let saves = 0;
+    const store: KeyStore = {
+      load: () => (loads++, root),
+      save: async () => {
+        saves++;
+        await new Promise((r) => setTimeout(r, 150)); // the first save is slow but finishes
+        return true;
+      },
+    };
+    const first = saveKeySet(store, A2).catch(() => 'x');
+    const second = saveKeySet(store, A2, { timeoutMs: 10 }).catch((e: Error) => e.message); // gives up after 60 ms
+    expect(await second).toMatch(/timed out/);
+    await first;
+    await new Promise((r) => setTimeout(r, 30));
+    expect({ loads, saves }).toEqual({ loads: 1, saves: 1 }); // the abandoned second call did not run
+  });
+
+  it('safeCause goes one level into cause and no further; its exports are pinned', () => {
+    const e = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED', cause: new Error('deep') }) });
+    expect(safeCause(e)).toEqual({ name: 'TypeError', message: 'fetch failed', cause: { name: 'Error', message: 'connect ECONNREFUSED', code: 'ECONNREFUSED' } });
+    const s: SafeCause = safeCause(new Error('x')); // the type is exported
+    expect(Object.keys(s).sort()).toEqual(['message', 'name']);
   });
 });
 
