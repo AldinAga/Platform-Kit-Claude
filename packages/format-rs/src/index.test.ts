@@ -93,6 +93,22 @@ describe('beyond the vectors', () => {
   });
   it('lowercase t and z are accepted (RFC 3339 allows them)', () => {
     expect(formatDate('2026-11-03t10:00:00z')).toBe('03.11.2026.');
+    expect(formatDateTime('2026-11-03t13:05:00z')).toBe('03.11.2026. 14:05');
+  });
+  it('accepts offsets without a colon, fractions of a second and no seconds', () => {
+    expect(formatDateTime('2026-11-03T14:05:00+0100')).toBe('03.11.2026. 14:05');
+    expect(formatDateTime('2026-11-03T14:05:00.123456+01:00')).toBe('03.11.2026. 14:05');
+    expect(formatDateTime('2026-11-03T13:05Z')).toBe('03.11.2026. 14:05');
+    expect(formatDateTime('2024-02-29T10:00:00Z')).toBe('29.02.2024. 11:00');
+  });
+  it('refuses BCE and far dates given as Date or epoch ms (Intl would print -2025 as 2026)', () => {
+    for (const ms of [Date.UTC(-2025, 5, 1), Date.UTC(0, 0, 1) - 1e13, -1e15, 1e15, Date.UTC(1899, 11, 31, 22, 59, 59), Date.UTC(2999, 11, 31, 23)]) {
+      expect(() => formatDate(ms)).toThrow(RangeError);
+      expect(() => formatDateTime(new Date(ms))).toThrow(RangeError);
+    }
+    expect(() => formatDate(Date.UTC(1899, 11, 31, 23) - 1)).toThrow(RangeError);
+    expect(formatDate(Date.UTC(1899, 11, 31, 23))).toBe('01.01.1900.');
+    expect(formatDate(Date.UTC(2999, 11, 31, 22, 59, 59))).toBe('31.12.2999.');
   });
   it('the year range is the Belgrade year', () => {
     expect(formatDate('1900-01-01T00:00:00Z')).toBe('01.01.1900.');

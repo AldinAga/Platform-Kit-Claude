@@ -48,19 +48,38 @@ const belgradeFormat = (): Intl.DateTimeFormat => (partsFormat ??= new Intl.Date
 
 // Anchored on the ISO shape (a bare 'T' between date and time, no spaces): '11-03-2026' or '3-Nov-2026' would otherwise
 // end in what looks like an offset and be read in the host's zone by the engine.
-const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
+const ISO_WITH_ZONE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):?(\d{2}))$/i;
+
+// Instants this package formats: from 1899-12-31T23:00Z (1900 in Belgrade) up to, excluding, 2999-12-31T23:00Z (3000 there).
+// Checked on the epoch value, not on Intl's year, which prints a BCE year without its era (-2025 shows as 2026).
+const MIN_MS = Date.UTC(1899, 11, 31, 23);
+const MAX_MS = Date.UTC(2999, 11, 31, 23);
+
+/**
+ * The engine rolls 2026-02-30 over to 2026-03-02 and reads 24:00 as the next midnight; an ISO string whose own month,
+ * day or hour do not exist is refused instead. Minutes, seconds and offsets out of range the engine already rejects
+ * (the vectors prove it), so they are not checked twice.
+ */
+function isoFieldsExist(m: RegExpExecArray): boolean {
+  const [y, mo, d, h] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  return t.getUTCDate() === d && h < 24; // a rolled-over date always changes the day
+}
 
 function belgradeParts(d: Date | string | number): Record<string, string> {
   // A string without a zone ('2026-11-03T10:00:00', '2026-11-03') would be read in the host's zone and differ per
   // machine, so only strings that name an instant (Z or an offset) are accepted.
-  if (typeof d === 'string' && !ISO_WITH_ZONE.test(d)) throw new RangeError('format-rs: a date string must be ISO 8601 with Z or an offset, like 2026-11-03T14:05:00+01:00');
+  if (typeof d === 'string') {
+    const m = ISO_WITH_ZONE.exec(d);
+    if (!m) throw new RangeError('format-rs: a date string must be ISO 8601 with Z or an offset, like 2026-11-03T14:05:00+01:00');
+    if (!isoFieldsExist(m)) throw new RangeError('format-rs: that date or time does not exist');
+  }
   if (!(d instanceof Date) && typeof d !== 'string' && typeof d !== 'number') throw new TypeError('format-rs: expected Date, ISO string with zone, or epoch milliseconds');
   const date = d instanceof Date ? d : new Date(d);
   if (Number.isNaN(date.getTime())) throw new RangeError('format-rs: invalid date');
+  if (date.getTime() < MIN_MS || date.getTime() >= MAX_MS) throw new RangeError('format-rs: year outside 1900-2999');
   const out: Record<string, string> = {};
   for (const p of belgradeFormat().formatToParts(date)) out[p.type] = p.value;
-  // The range is the Belgrade calendar year, the year the output shows (so 2999-12-31T23:30Z, already 3000 there, is refused).
-  if (Number(out.year) < 1900 || Number(out.year) > 2999) throw new RangeError('format-rs: year outside 1900-2999');
   return out;
 }
 
