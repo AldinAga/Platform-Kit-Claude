@@ -84,14 +84,19 @@ export function plural(n: number, forms: readonly [string, string, string]): str
   return f === 'one' ? forms[0] : f === 'few' ? forms[1] : forms[2];
 }
 
-export type PaymentMethod = 'cash' | 'card' | 'bank_transfer' | 'voucher' | 'other';
+/** The keys the products already use: hotel (cash, card, transfer, card_link, ips_qr, advance, company_account) and POS (cash, card, voucher). */
+export type PaymentMethod = 'cash' | 'card' | 'voucher' | 'transfer' | 'card_link' | 'ips_qr' | 'advance' | 'company_account';
 
+// Labels as the products show them today (hotel-web lib/business.ts, POS seed.ts and admin-web money.ts).
 const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   cash: 'Gotovina',
   card: 'Kartica',
-  bank_transfer: 'Virman',
   voucher: 'Vaučer',
-  other: 'Ostalo',
+  transfer: 'Virman',
+  card_link: 'Link za plaćanje',
+  ips_qr: 'IPS QR',
+  advance: 'Avans',
+  company_account: 'Na račun firme',
 };
 
 /** Label of a payment method, or null for a method this package does not know (the caller decides what to show). */

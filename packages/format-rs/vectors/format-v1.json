@@ -589,16 +589,40 @@
       "label": "Kartica"
     },
     {
-      "method": "bank_transfer",
-      "label": "Virman"
-    },
-    {
       "method": "voucher",
       "label": "Vaučer"
     },
     {
+      "method": "transfer",
+      "label": "Virman"
+    },
+    {
+      "method": "card_link",
+      "label": "Link za plaćanje"
+    },
+    {
+      "method": "ips_qr",
+      "label": "IPS QR"
+    },
+    {
+      "method": "advance",
+      "label": "Avans"
+    },
+    {
+      "method": "company_account",
+      "label": "Na račun firme"
+    },
+    {
+      "method": "bank_transfer",
+      "label": null
+    },
+    {
       "method": "other",
-      "label": "Ostalo"
+      "label": null
+    },
+    {
+      "method": "CASH",
+      "label": null
     },
     {
       "method": "bitcoin",
