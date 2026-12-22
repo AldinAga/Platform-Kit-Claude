@@ -208,6 +208,28 @@ describe('createLicenceChecker', () => {
       await new Promise((r) => setTimeout(r, 60));
       expect(seen.map((e) => (e as { message: string }).message)).toEqual(['disk', expect.stringMatching(/timed out/)]);
     });
+    it('updates of one store never overlap, run in order, and flushMemory waits for them', async () => {
+      let active = 0;
+      let maxActive = 0;
+      const order: number[] = [];
+      let n = 0;
+      const ms = { update: async (fn: (x: VerifierMemory) => VerifierMemory) => { const id = ++n; active++; maxActive = Math.max(maxActive, active); await new Promise((r) => setTimeout(r, 15)); fn(EMPTY_MEMORY); order.push(id); active--; } };
+      const checker = make2(centre({}).transport, ms);
+      await Promise.all([checker.check(), checker.check(), checker.check()]);
+      expect(order.length).toBeLessThan(3);
+      await checker.flushMemory();
+      expect(order).toEqual([1, 2, 3]);
+      expect(maxActive).toBe(1);
+    });
+    it('a stuck update releases the next one after the timeout, and flushMemory still resolves', async () => {
+      let calls = 0;
+      const ms = { update: () => (++calls === 1 ? new Promise<void>(() => undefined) : undefined) };
+      const checker = make2(centre({}).transport, ms, { storeTimeoutMs: 20, onMemoryError: () => undefined });
+      await checker.check();
+      await checker.check();
+      await checker.flushMemory();
+      expect(calls).toBe(2);
+    });
     it('check() returns before a stuck update, even without any store timeout (a close is never delayed)', async () => {
       const r = await make2(centre({ result: 'suspended', ...none }).transport, { update: () => new Promise<void>(() => undefined) }, { storeTimeoutMs: null }).check();
       expect(r.decision.action).toBe('close');

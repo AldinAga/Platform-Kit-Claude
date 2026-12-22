@@ -154,11 +154,24 @@ function timerMs(value: unknown, fallback: number): number {
   return typeof value === 'number' && value >= 1 ? Math.min(Math.floor(value), MAX_TIMER_MS) : fallback;
 }
 
-function withTimeout<T>(work: T | Promise<T>, timeoutMs: number | undefined, what: string): Promise<T> {
+const memoryChains = new WeakMap<object, Promise<unknown>>();
+
+/**
+ * Memory updates of one store run one after another, never overlapping, and a stuck one cannot block the next for longer
+ * than `timeoutMs` (with `null` it can: a store that never answers then needs the product's own timeout).
+ */
+function queueMemoryUpdate(store: NonNullable<LicenceCheckerOptions['memoryStore']>, fn: (m: VerifierMemory) => VerifierMemory, timeoutMs: number | undefined): Promise<void> {
+  const prev = memoryChains.get(store) ?? Promise.resolve();
+  const link = withTimeout(prev.then(() => store.update(fn)), timeoutMs, 'update', 'memory store');
+  memoryChains.set(store, link.catch(() => undefined));
+  return link;
+}
+
+function withTimeout<T>(work: T | Promise<T>, timeoutMs: number | undefined, what: string, subject = 'key store'): Promise<T> {
   if (timeoutMs === undefined) return Promise.resolve(work);
   let timer: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`key store ${what} timed out after ${timeoutMs} ms`)), timeoutMs);
+    timer = setTimeout(() => reject(new Error(`${subject} ${what} timed out after ${timeoutMs} ms`)), timeoutMs);
   });
   return Promise.race([Promise.resolve(work), timeout]).finally(() => clearTimeout(timer));
 }
@@ -318,6 +331,12 @@ export interface LicenceChecker {
    * network failure) is wrapped as LicenceUnavailable; the key fetch is classified the same way, so a
    * 401/403 on /v1/keys is an alarm and a 429 carries its retryAfterMs.
    */
+  /**
+   * Resolves (never rejects) when the memory updates queued so far have finished or timed out. `check()` does not wait
+   * for them, so a short-lived process (a script, a cron run) must `await checker.flushMemory()` before it exits, or
+   * the watermark lowering is lost.
+   */
+  flushMemory(): Promise<void>;
   check(): Promise<{ outcome: LicenseCheckOutcome; decision: LicenceDecision; saveError?: unknown }>;
 }
 
@@ -402,7 +421,7 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
       if (options.memoryStore && outcome.state !== 'rejected') {
         const trusted = outcome.payload.issued_at;
         const store = options.memoryStore;
-        withTimeout(Promise.resolve().then(() => store.update((m) => acceptTrustedTime(m, trusted))), storeTimeoutMs, 'memory update').catch((e) => {
+        queueMemoryUpdate(store, (m) => acceptTrustedTime(m, trusted), storeTimeoutMs).catch((e) => {
           try {
             options.onMemoryError?.(safeCause(e));
           } catch {
@@ -411,6 +430,9 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
         });
       }
       return saveError === undefined ? { outcome, decision } : { outcome, decision, saveError };
+    },
+    flushMemory: async () => {
+      if (options.memoryStore) await (memoryChains.get(options.memoryStore) ?? Promise.resolve());
     },
   };
 }
