@@ -19,6 +19,12 @@ export interface VerifierMemory {
   highestRevision: number;
   maxIssuedAt: string | null;
   lastServerTime: string | null;
+  /**
+   * Highest local clock reading seen by a successful evaluation, capped at that licence's grace_until.
+   * Optional: memory saved by an older version has none. Without it, setting the clock back after expiry
+   * (offline, no server time) would revive the licence.
+   */
+  highestNow?: string | null;
 }
 
 // Frozen because it is shared: a caller that mutated it in place would change the
@@ -81,6 +87,7 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
   }
   const memoryIssuedMs = checkMemoryTimestamp('maxIssuedAt', memory.maxIssuedAt);
   const memoryServerMs = checkMemoryTimestamp('lastServerTime', memory.lastServerTime);
+  const memoryNowMs = checkMemoryTimestamp('highestNow', memory.highestNow ?? null);
 
   const invalid = (reason: InvalidReason): LicenseEvaluation => ({ state: 'INVALID', reason });
 
@@ -120,7 +127,7 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
   if (!(graceMs - issuedMs <= maxSpan)) return invalid('bad_dates');
 
   // 7. Clock rollback against everything trustworthy we have seen.
-  const reference = Math.max(issuedMs, memoryIssuedMs, memoryServerMs);
+  const reference = Math.max(issuedMs, memoryIssuedMs, memoryServerMs, memoryNowMs);
   if (!(nowMs >= reference - tolerance)) return invalid('clock_rollback');
 
   // 8. State.
@@ -143,6 +150,8 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
       highestRevision: Math.max(memory.highestRevision, payload.revision),
       maxIssuedAt: memoryIssuedMs > issuedMs ? memory.maxIssuedAt : payload.issued_at,
       lastServerTime: memory.lastServerTime,
+      // Capped at grace_until: a clock that was once far ahead cannot lock a licence past its own end.
+      highestNow: new Date(Math.max(memoryNowMs, Math.min(nowMs, graceMs))).toISOString(),
     },
   };
 }

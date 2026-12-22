@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (next minor, not published)
+
+Fix: setting the local clock back after expiry revived a licence. Rollback detection looked only at `issued_at` and the server time, and offline there is no server time. `VerifierMemory` gets an optional `highestNow` (highest clock reading of a successful evaluation, capped at that licence's `grace_until`); `evaluateLicense` returns it and refuses a clock below it minus the tolerance as `clock_rollback`. Memory without the field keeps working. The caller must persist the returned memory after every evaluation, as it already does for `highestRevision`, and the store must keep the new field.
+
 ## 0.8.0
 
 Optional `expires_at` on a key set (`KeySet`, `KeySetPayload`, part of the signed bytes). Sets without it behave exactly as before.

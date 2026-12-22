@@ -214,6 +214,7 @@ describe('evaluateLicense', () => {
       highestRevision: 7,
       maxIssuedAt: '2026-10-10T08:00:00Z',
       lastServerTime: null,
+      highestNow: expect.any(String),
     });
   });
   it('keeps the higher remembered values and leaves lastServerTime alone', () => {
@@ -223,7 +224,7 @@ describe('evaluateLicense', () => {
       lastServerTime: '2026-10-13T00:00:00Z',
     };
     const r = evaluateLicense(input({ memory, envelope: issue({ revision: 9 }) }));
-    expect(r.state !== 'INVALID' && r.memory).toEqual(memory);
+    expect(r.state !== 'INVALID' && r.memory).toEqual({ ...memory, highestNow: expect.any(String) });
   });
 
   it.each<[string, VerifierMemory]>([
