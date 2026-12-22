@@ -140,7 +140,7 @@ try {
 ```
 
 `close` samo za proveren odgovor da licenca nije aktivna; ispad i odgovor kome se ne veruje samo zadržavaju stanje.
-Store koji pukne ili visi (storeTimeoutMs, 15 s) daje `LicenceUnavailable` (hold). Najgore vreme do odluke je 3 pokušaja × 2 operacije × timeout. Deljeni store mora imati compare-and-save u `save`. Retry-After 0 ili prošli datum daje `null` (proizvod koristi svoj podrazumevani razmak).
+Store koji pukne ili visi (storeTimeoutMs, 15 s) daje `LicenceUnavailable` (hold). Odluka se računa pre čuvanja ključeva; `check()` čeka čuvanje najviše jedan timeout, pa najgore vreme do odluke je učitavanje + čuvanje = 2 × timeout plus transport (sa `storeTimeoutMs: null` bez te garancije). `cause` nosi samo name, message i code. Deljeni store mora imati compare-and-save u `save`. Retry-After 0 ili prošli datum daje `null` (proizvod koristi svoj podrazumevani razmak).
 
 Šta `close` znači (odmah ili posle grace perioda) ostaje stvar proizvoda. Ugovor: `docs/plans/2026-12-22-licence-adapter-spec.md`.
 
