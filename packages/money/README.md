@@ -10,5 +10,7 @@ import { fromMajor, add, format } from '@platform/money';
 format(add(fromMajor(10, 'RSD'), fromMajor(2.5, 'RSD')));
 ```
 
+Zaokruživanje je „pola od nule“ (2,5 → 3, −2,5 → −3), pa storno poništava original; za PDV koristiti `mulDivRound(iznos, brojilac, imenilac)` (celobrojno, bez floata). Detalji: `CHANGELOG.md`.
+
 Ugovor ne postoji kao poseban dokument: ponašanje je ono iz testova u `src/`.
 Test: `pnpm --filter @platform/money test`. Proizvodi ga uzimaju kao vendorovani tarball (`docs/releasing.md`).

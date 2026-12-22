@@ -11,6 +11,7 @@ import {
   allocate,
   abs,
   roundHalfAwayFromZero,
+  mulDivRound,
   roundToMinor,
   negate,
   equals,
@@ -210,6 +211,7 @@ describe('round', () => {
 
 describe('rounding is symmetric around zero (a storno cancels the original)', () => {
   const E = 'EUR' as const;
+  const m = (x: number) => fromMinor(x, E);
 
   it('roundHalfAwayFromZero: halves go away from zero, never -0', () => {
     const table: Array<[number, number]> = [[0.5, 1], [-0.5, -1], [1.5, 2], [-1.5, -2], [2.5, 3], [-2.5, -3], [0.4, 0], [-0.4, 0], [-0.49, 0], [-0.51, -1], [7, 7], [-7, -7]];
@@ -217,47 +219,115 @@ describe('rounding is symmetric around zero (a storno cancels the original)', ()
     expect(Object.is(roundHalfAwayFromZero(-0), 0)).toBe(true);
   });
 
-  it('VAT of 3 and of -3 minor at 2000 bp (exactly 0.5 and -0.5): 1 and -1, sum 0', () => {
-    const vat = (m: number) => multiply(fromMinor(m, E), 2000 / 10000).amount_minor;
-    expect(vat(3)).toBe(1);
-    expect(vat(-3)).toBe(-1);
-    expect(vat(3) + vat(-3)).toBe(0);
+  it('exact halves: 5 x 0.1, 1 x 0.5, 2 x 0.25 and their stornos cancel (old code: -0 / -2)', () => {
+    for (const [minor, factor] of [[5, 0.1], [1, 0.5], [2, 0.25], [15, 0.1], [3, 0.5]] as const) {
+      const a = multiply(m(minor), factor).amount_minor;
+      const b = multiply(m(-minor), factor).amount_minor;
+      expect(a).toBeGreaterThan(0);
+      expect(a + b).toBe(0);
+    }
+    expect(multiply(m(5), 0.1).amount_minor).toBe(1);
+    expect(multiply(m(-5), 0.1).amount_minor).toBe(-1);
   });
 
-  it('for any amount and rate the original and its storno round to opposites', () => {
-    for (const rate of [0.1, 0.2, 0.25, 0.05, 0.13, 0.07, 1 / 3, 0.5]) {
-      for (let m = 0; m <= 2000; m++) {
-        const a = multiply(fromMinor(m, E), rate).amount_minor;
-        const b = multiply(fromMinor(-m, E), rate).amount_minor;
-        expect(a + b).toBe(0);
-        const d = divide(fromMinor(m, E), 3).amount_minor + divide(fromMinor(-m, E), 3).amount_minor;
-        expect(d).toBe(0);
-      }
+  it('VAT inside a gross amount (20/120): 3 minor is exactly 0.5, so +3 gives 1 and -3 gives -1', () => {
+    expect(mulDivRound(m(3), 20, 120).amount_minor).toBe(1);
+    expect(mulDivRound(m(-3), 20, 120).amount_minor).toBe(-1);
+    for (let g = 0; g <= 5000; g++) {
+      expect(mulDivRound(m(g), 20, 120).amount_minor + mulDivRound(m(-g), 20, 120).amount_minor).toBe(0);
     }
   });
 
+  it('mulDivRound: integer arithmetic, half away from zero, signs of num and den', () => {
+    const table: Array<[number, number, number, number]> = [
+      [5, 1, 10, 1], [-5, 1, 10, -1], [5, -1, 10, -1], [-5, -1, 10, 1], [5, 1, -10, -1], [4, 1, 10, 0], [-4, 1, 10, 0],
+      [1, 2000, 10000, 0], [3, 2000, 10000, 1], [100, 2000, 10000, 20], [7, 1, 2, 4], [-7, 1, 2, -4], [0, 5, 3, 0],
+      [9007199254740, 1000, 1000, 9007199254740], // product beyond 2^53 is fine in BigInt, result fits
+    ];
+    for (const [minor, n, d, want] of table) expect(Object.is(mulDivRound(m(minor), n, d).amount_minor, want)).toBe(true);
+    expect(() => mulDivRound(m(1), 1, 0)).toThrow(MoneyError);
+    expect(() => mulDivRound(m(1), 1.5, 2)).toThrow(/safe integers/);
+    expect(() => mulDivRound(m(1), 2 ** 60, 1)).toThrow(/safe integers/); // an integer, but not a safe one
+    expect(() => mulDivRound(m(1), 1, 2 ** 60)).toThrow(/safe integers/);
+    expect(() => mulDivRound(m(Number.MAX_SAFE_INTEGER), 3, 1)).toThrow(); // result beyond 2^53
+  });
+
+  it('divide: exact halves with divisors 2, 4, 5, 8, both signs', () => {
+    for (const d of [2, 4, 5, 8]) {
+      for (let x = 0; x <= 400; x++) {
+        const a = divide(m(x), d).amount_minor;
+        const b = divide(m(-x), d).amount_minor;
+        expect(a + b).toBe(0);
+        expect(a).toBe(Math.round(x / d));
+      }
+    }
+    expect(divide(m(5), 2).amount_minor).toBe(3);
+    expect(divide(m(-5), 2).amount_minor).toBe(-3);
+    expect(divide(m(5), -2).amount_minor).toBe(-3); // old code: -2
+    expect(divide(m(-5), -2).amount_minor).toBe(3);
+  });
+
+  it('negative factor and divisor change for negative halves (documented), positive results stay', () => {
+    expect(multiply(m(5), -0.5).amount_minor).toBe(-3); // old code: -2
+    expect(multiply(m(-5), -0.5).amount_minor).toBe(3);
+    expect(multiply(m(5), 0.5).amount_minor).toBe(3);
+  });
+
+  it('non-negative inputs round exactly as Math.round did (old behaviour pinned)', () => {
+    for (const x of [0, 0.5, 1.5, 2.5, 1.005, 0.125, 19.995, 1234567.891, 90071992547.405, 3.14159]) {
+      expect(fromMajor(x, E).amount_minor).toBe(Math.round(x * 100));
+      expect(roundToMinor(x, E)).toBe(Math.round(x * 100));
+      expect(round(x, E, 'nearest').amount_minor).toBe(Math.round(x * 100));
+    }
+    for (const minor of [0, 1, 3, 5, 99, 1000, 123456789]) {
+      for (const f of [0, 0.1, 0.2, 0.5, 0.25, 1, 1.5, 2.5, 1 / 3]) {
+        expect(multiply(m(minor), f).amount_minor).toBe(Math.round(minor * f));
+      }
+    }
+    expect(allocate(m(100), [1, 2, 3]).map((x) => x.amount_minor)).toEqual([17, 33, 50]);
+  });
+
   it('no operation returns -0', () => {
-    expect(Object.is(multiply(fromMinor(-1, E), 0.1).amount_minor, 0)).toBe(true);
-    expect(Object.is(divide(fromMinor(-1, E), 4).amount_minor, 0)).toBe(true);
+    expect(Object.is(multiply(m(-1), 0.1).amount_minor, 0)).toBe(true);
+    expect(Object.is(divide(m(-1), 4).amount_minor, 0)).toBe(true);
     expect(Object.is(fromMajor(-0.001, E).amount_minor, 0)).toBe(true);
     expect(Object.is(fromMinor(-0, E).amount_minor, 0)).toBe(true);
     expect(Object.is(roundToMinor(-0.001, E), 0)).toBe(true);
     expect(Object.is(round(-0.001, E, 'nearest').amount_minor, 0)).toBe(true);
+    expect(Object.is(mulDivRound(m(-1), 1, 10).amount_minor, 0)).toBe(true);
+    expect(distribute(m(-1), 3).map((x) => Object.is(x.amount_minor, -0)).includes(true)).toBe(false);
   });
 
-  it('fromMajor, roundToMinor, divide, allocate and round(nearest) are symmetric on halves', () => {
-    expect(fromMajor(-0.125, E).amount_minor).toBe(-13); // -12.5 minor
+  it('fromMajor, roundToMinor and round(nearest) are symmetric on halves', () => {
+    expect(fromMajor(-0.125, E).amount_minor).toBe(-13);
     expect(fromMajor(0.125, E).amount_minor).toBe(13);
     expect(roundToMinor(-2.5 / 100, E)).toBe(-3);
     expect(round(-0.125, E, 'nearest').amount_minor).toBe(-13);
     expect(round(0.125, E, 'nearest').amount_minor).toBe(13);
-    expect(divide(fromMinor(-5, E), 2).amount_minor).toBe(-3);
-    expect(divide(fromMinor(5, E), 2).amount_minor).toBe(3);
-    const pos = allocate(fromMinor(5, E), [1, 1]).map((m) => m.amount_minor);
-    const neg = allocate(fromMinor(-5, E), [1, 1]).map((m) => m.amount_minor);
-    expect(pos[0] + neg[0]).toBe(0);
-    expect(pos[0] + pos[1]).toBe(5);
-    expect(neg[0] + neg[1]).toBe(-5);
+  });
+
+  it('distribute: the parts always sum to the input, also for negative (storno) amounts', () => {
+    for (let parts = 1; parts <= 9; parts++) {
+      for (let x = -60; x <= 60; x++) {
+        const out = distribute(m(x), parts).map((p) => p.amount_minor);
+        expect(out.reduce((a, b) => a + b, 0)).toBe(x);
+        expect(Math.max(...out) - Math.min(...out)).toBeLessThanOrEqual(1);
+      }
+    }
+    expect(distribute(m(-5), 2).map((p) => p.amount_minor)).toEqual([-3, -2]);
+    expect(distribute(m(-1), 3).map((p) => p.amount_minor)).toEqual([-1, 0, 0]);
+    expect(distribute(m(-4), 3).map((p) => p.amount_minor)).toEqual([-2, -1, -1]);
+    expect(distribute(m(5), 2).map((p) => p.amount_minor)).toEqual([3, 2]); // positive unchanged
+    // a storno distribution mirrors the original
+    expect(distribute(m(-7), 3).map((p) => -p.amount_minor)).toEqual(distribute(m(7), 3).map((p) => p.amount_minor));
+  });
+
+  it('allocate keeps its sum for negative amounts and ratios', () => {
+    for (const x of [-100, -5, -1, 5, 100]) {
+      const out = allocate(m(x), [1, 1, 1]).map((p) => p.amount_minor);
+      expect(out.reduce((a, b) => a + b, 0)).toBe(x);
+    }
+    expect(allocate(m(5), [1, 1]).map((p) => p.amount_minor)).toEqual([3, 2]);
+    expect(allocate(m(-5), [1, 1]).map((p) => p.amount_minor)).toEqual([-3, -2]);
   });
 });
-

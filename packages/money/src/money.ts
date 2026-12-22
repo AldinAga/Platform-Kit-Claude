@@ -13,8 +13,9 @@ export type { Money } from './types.js';
 
 /**
  * Rounds to the nearest integer, a half going AWAY from zero (2.5 -> 3, -2.5 -> -3, -0.5 -> -1), and never
- * returns -0. Math.round rounds a negative half toward +infinity (-0.5 -> -0, -2.5 -> -2), which makes a
- * reversal (storno) of an odd amount disagree with the original by 1 minor unit: 3 at 20% VAT gives 1, -3 gave 0.
+ * returns -0. Math.round rounds a negative half toward +infinity (-0.5 -> -0, -2.5 -> -2), so a reversal
+ * (storno) of an amount whose share is an exact half differed from the original by 1 minor unit: 5 x 0.1 = 0.5
+ * gives 1, but -5 x 0.1 = -0.5 gave 0.
  */
 export function roundHalfAwayFromZero(x: number): number {
   return x < 0 ? -Math.round(-x) + 0 : Math.round(x) + 0;
@@ -117,17 +118,42 @@ export function distribute(money: Money, parts: number): readonly Money[] {
     throw new MoneyError('Parts must be an integer', 'INVALID_PARTS');
   }
 
-  const baseAmount = Math.floor(money.amount_minor / parts);
-  const remainder = money.amount_minor % parts;
+  // Truncate, then hand the remainder out one minor unit at a time in the sign of the amount, so the parts of a
+  // negative amount (storno) sum to it too: -5 into 2 is [-3, -2], not [-3, -3]. Positive amounts are unchanged.
+  const baseAmount = Math.trunc(money.amount_minor / parts);
+  const remainder = Math.abs(money.amount_minor % parts);
+  const step = money.amount_minor < 0 ? -1 : 1;
 
   const result: Money[] = [];
   for (let i = 0; i < parts; i++) {
     // Distribute remainder to first N items
-    const amount = baseAmount + (i < remainder ? 1 : 0);
+    const amount = baseAmount + (i < remainder ? step : 0);
     result.push(fromMinor(amount, money.currency_code));
   }
 
   return Object.freeze(result);
+}
+
+/**
+ * Exact `money x num / den` for integer `num` and `den` (a VAT rate as basis points, the VAT inside a gross amount
+ * as 20/120), rounded half away from zero, in integer arithmetic: no floating point, so an exact half is never
+ * missed or invented. Use this instead of `multiply(m, bp / 10000)` for tax.
+ */
+export function mulDivRound(money: Money, num: number, den: number): Money {
+  if (!Number.isSafeInteger(num) || !Number.isSafeInteger(den)) {
+    throw new MoneyError('num and den must be safe integers', 'INVALID_FACTOR');
+  }
+  if (den === 0) {
+    throw new MoneyError('Division by zero', 'DIVISION_BY_ZERO');
+  }
+  const n = BigInt(money.amount_minor) * BigInt(num);
+  const d = BigInt(den);
+  const negative = (n < 0n) !== (d < 0n);
+  const a = n < 0n ? -n : n;
+  const b = d < 0n ? -d : d;
+  let q = a / b;
+  if ((a % b) * 2n >= b) q += 1n;
+  return fromMinor(Number(negative ? -q : q), money.currency_code); // fromMinor rejects results beyond 2^53
 }
 
 /**

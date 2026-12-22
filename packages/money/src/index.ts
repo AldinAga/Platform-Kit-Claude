@@ -38,6 +38,7 @@ export {
   toMinor,
   roundToMinor,
   roundHalfAwayFromZero,
+  mulDivRound,
   round,
   MoneyError,
   type RoundingMode,
