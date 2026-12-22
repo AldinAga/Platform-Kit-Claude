@@ -24,49 +24,60 @@ const outcome = async (c: Case) => {
   }
 };
 
-// A product wired like the contract wants: memory kept in a store between evaluations.
-function wiring(persist: boolean): LicenseContractOptions {
-  let stored: VerifierMemory = { ...EMPTY_MEMORY };
+// A product wired like the contract wants: memory kept in a durable store between evaluations (async, like a database).
+function wiring(mode: 'durable' | 'none' | 'ram' | 'three-fields' | 'max-merge'): LicenseContractOptions {
+  let disk: VerifierMemory = { ...EMPTY_MEMORY };
+  let ram: VerifierMemory | null = null;
+  const tick = () => new Promise((r) => setTimeout(r, 1));
   return {
-    reset: () => { stored = { ...EMPTY_MEMORY }; },
-    evaluate: ({ envelope, installationId, keySet, now }) => {
-      const r = evaluateLicense({ envelope, installationId, keySet, memory: stored, now });
-      if (persist && r.state !== 'INVALID') stored = r.memory;
+    reset: async () => { await tick(); disk = { ...EMPTY_MEMORY }; ram = null; },
+    restart: async () => { await tick(); ram = null; },
+    evaluate: async ({ envelope, installationId, keySet, now }) => {
+      await tick();
+      const memory = mode === 'ram' ? (ram ?? { ...EMPTY_MEMORY }) : disk;
+      const r = evaluateLicense({ envelope, installationId, keySet, memory, now });
+      if (r.state === 'INVALID' || mode === 'none') return r;
+      if (mode === 'ram') ram = r.memory;
+      else if (mode === 'three-fields') disk = { highestRevision: r.memory.highestRevision, maxIssuedAt: r.memory.maxIssuedAt, lastServerTime: r.memory.lastServerTime };
+      else if (mode === 'max-merge') {
+        const later = (a?: string | null, b?: string | null) => (a && b ? (Date.parse(a) >= Date.parse(b) ? a : b) : (a ?? b ?? null));
+        disk = { highestRevision: Math.max(disk.highestRevision, r.memory.highestRevision), maxIssuedAt: later(disk.maxIssuedAt, r.memory.maxIssuedAt), lastServerTime: later(disk.lastServerTime, r.memory.lastServerTime), highestNow: later(disk.highestNow, r.memory.highestNow) };
+      } else disk = r.memory;
       return r;
     },
   };
 }
 
 describe('runLicenseContract: local clock cases', () => {
-  it('has three cases, and they pass against the library alone', async () => {
+  it('has four cases, and they pass against the library alone', async () => {
     const cases = collect({});
-    expect(cases).toHaveLength(3);
+    expect(cases).toHaveLength(4);
     for (const c of cases) expect(await outcome(c)).toBe('pass');
   });
 
-  it('a product that stores the memory it gets back passes', async () => {
-    for (const c of collect(wiring(true))) expect(await outcome(c)).toBe('pass');
+  it('a product that stores the memory durably (async store) passes every case', async () => {
+    for (const c of collect(wiring('durable'))) expect(await outcome(c)).toBe('pass');
   });
 
-  it('a product that does NOT store the memory fails every case', async () => {
-    const cases = collect(wiring(false));
-    for (const c of cases) expect(await outcome(c)).not.toBe('pass');
+  it.each([
+    ['does not store the memory at all', 'none', 4],
+    ['keeps it only in RAM (lost on restart)', 'ram', 4],
+    ['stores only the three old fields', 'three-fields', 4],
+  ] as const)('a product that %s fails', async (_label, mode, failing) => {
+    const results: string[] = [];
+    for (const c of collect(wiring(mode))) results.push(await outcome(c)); // one after another: they share one store
+    expect(results.filter((r) => r !== 'pass')).toHaveLength(failing);
   });
 
-  it('a product that stores only revision and issue time (a merge of named fields without highestNow) fails', async () => {
-    let stored: VerifierMemory = { ...EMPTY_MEMORY };
-    const cases = collect({
-      reset: () => { stored = { ...EMPTY_MEMORY }; },
-      evaluate: ({ envelope, installationId, keySet, now }) => {
-        const r = evaluateLicense({ envelope, installationId, keySet, memory: stored, now });
-        if (r.state !== 'INVALID') stored = { highestRevision: r.memory.highestRevision, maxIssuedAt: r.memory.maxIssuedAt, lastServerTime: r.memory.lastServerTime };
-        return r;
-      },
-    });
-    for (const c of cases) expect(await outcome(c)).not.toBe('pass');
+  it('a product that merges by the larger value fails the recovery case, and only it', async () => {
+    const cases = collect(wiring('max-merge'));
+    const results: (readonly [string, string])[] = [];
+    for (const c of cases) results.push([c.name, await outcome(c)] as const);
+    expect(results.filter(([, r]) => r !== 'pass').map(([n]) => n)).toEqual([expect.stringMatching(/newer signed licence ends a watermark/)]);
   });
 
-  it('`evaluate` without `reset` is refused', () => {
-    expect(() => collect({ evaluate: wiring(true).evaluate })).toThrow(/needs `reset`/);
+  it('`evaluate` without `reset` and `restart` is refused', () => {
+    expect(() => collect({ evaluate: wiring('durable').evaluate })).toThrow(/needs `reset`/);
+    expect(() => collect({ evaluate: wiring('durable').evaluate, reset: () => undefined })).toThrow(/needs `reset`/);
   });
 });
