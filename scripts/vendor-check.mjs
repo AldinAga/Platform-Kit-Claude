@@ -34,7 +34,13 @@ export function readTgz(buf) {
   return { hash: sha512(buf), files };
 }
 
-const sameFiles = (a, b) => a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
+// README.md is documentation, not code: a tarball made before the package had one (or after it
+// changed) is the same code. Treated like package.json: INFO, not FAIL.
+const withoutDocs = (m) => new Map([...m].filter(([k]) => k !== 'package/README.md'));
+const sameFiles = (a, b) => {
+  const [x, y] = [withoutDocs(a), withoutDocs(b)];
+  return x.size === y.size && [...x].every(([k, v]) => y.get(k) === v);
+};
 
 /** packs, vendor: Map<filename, {hash, files}> -> findings of kind mismatch | info | behind | unknown. */
 export function compare(packs, vendor) {
@@ -75,7 +81,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   const packs = packAll(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
   const label = { mismatch: 'FAIL', info: 'INFO', behind: 'WARN', unknown: 'WARN' };
-  const note = { info: 'same content, package.json differs', behind: 'older than the kit', mismatch: 'content differs' };
+  const note = { info: 'same content, package.json or README differs', behind: 'older than the kit', mismatch: 'content differs' };
   let bad = false;
   for (const dir of dirs) {
     for (const f of compare(packs, readDir(dir))) {
