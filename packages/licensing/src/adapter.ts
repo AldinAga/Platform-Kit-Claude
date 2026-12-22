@@ -2,7 +2,7 @@
 // keeps the trusted key set moving only forward, and turns an outcome into one decision.
 // Spec: docs/plans/2026-12-22-licence-adapter-spec.md. Entry point: @platform/licensing/adapter.
 // @author Ald1n <https://ald1n.com>
-import { checkLicense } from './hosted-check.js';
+import { checkLicense, MAX_SETS_PER_PAGE, parseKeySetsResponse } from './hosted-check.js';
 import type { LicenseCheckOutcome } from './hosted-check.js';
 import type { KeySet } from './keyset.js';
 import { parseUtc } from './timestamp.js';
@@ -59,18 +59,19 @@ export interface TransportResponse {
 const HTTP_DATE = /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
 
 /**
- * Retry-After as milliseconds, never above 24 h (and 0 for "now" or a date in the past: the product should keep its
- * own lower bound so a 0 does not become a tight loop): whole seconds or an HTTP date (IMF-fixdate); null when
+ * Retry-After as milliseconds in (0, 24 h]: whole seconds or an HTTP date (IMF-fixdate); null when
  * absent or anything else. The cap matters: a timer above 2^31-1 ms fires at once in Node, and a forged
  * answer must not be able to switch checks off for years.
  */
 export function parseRetryAfter(value: string | null | undefined, now: Date = new Date()): number | null {
   if (!value) return null;
   const trimmed = value.trim();
-  if (/^\d+$/.test(trimmed)) return Math.min(Number(trimmed) * 1000, MAX_RETRY_AFTER_MS);
+  // 0 and a date in the past are "no usable wait": null, so the product's `?? default` applies and a 0 cannot become a tight loop.
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) > 0 ? Math.min(Number(trimmed) * 1000, MAX_RETRY_AFTER_MS) : null;
   if (!HTTP_DATE.test(trimmed)) return null;
   const at = Date.parse(trimmed);
-  return Number.isNaN(at) ? null : Math.min(Math.max(0, at - now.getTime()), MAX_RETRY_AFTER_MS);
+  if (Number.isNaN(at) || at <= now.getTime()) return null;
+  return Math.min(at - now.getTime(), MAX_RETRY_AFTER_MS);
 }
 
 /**
@@ -114,8 +115,15 @@ export interface KeyStore {
 
 const chains = new WeakMap<KeyStore, Promise<unknown>>();
 const MAX_SAVE_ATTEMPTS = 3;
+/** The largest delay setTimeout honours; above it Node fires at once. */
+export const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export type SaveStatus = 'saved' | 'not_newer' | 'lost_race';
+
+/** A usable timer length: an integer in [1, 2^31-1]: larger values are clamped, anything below 1 or not a number (0, NaN, a string) is the default. */
+function timerMs(value: unknown, fallback: number): number {
+  return typeof value === 'number' && value >= 1 ? Math.min(Math.floor(value), MAX_TIMER_MS) : fallback;
+}
 
 function withTimeout<T>(work: T | Promise<T>, timeoutMs: number | undefined, what: string): Promise<T> {
   if (timeoutMs === undefined) return Promise.resolve(work);
@@ -131,23 +139,39 @@ function withTimeout<T>(work: T | Promise<T>, timeoutMs: number | undefined, wha
  * order cannot roll the trust back (a revoked key would be trusted again). Tells `saved`, `not_newer`
  * (nothing to do) and `lost_race` (the compare-and-save failed on every attempt: something else keeps writing).
  *
- * Calls on one store OBJECT run one after another. That does not cover two wrappers around the same
- * storage, two processes or two copies of this package: a shared store MUST implement the compare-and-save in
- * `save`. A lost race reloads and tries again, at most 3 times. `timeoutMs` bounds each load and save, so a
- * store that never answers cannot block every later check (the hung call itself cannot be cancelled).
+ * Calls on one store OBJECT run one after another, and the next call does not start until the previous call's
+ * load and save calls have really finished, also after a timeout (a timeout only stops the caller from waiting;
+ * a late `save` cannot land after a newer one). That does not cover two wrappers around the same storage, two
+ * processes or two copies of this package: a shared store MUST implement the compare-and-save in `save`.
+ * A lost race reloads and tries again, at most 3 times.
+ *
+ * `timeoutMs` (an integer in [1, 2^31-1]; omit for none) bounds each load and save, and the whole call, including the
+ * wait behind earlier calls, at timeoutMs x 2 x 3: worst case 90 s with the checker's default 15 s. A store call that
+ * never settles blocks the later calls on that store object (they time out) until the process is restarted: fix the store.
  */
 export function saveKeySet(store: KeyStore, next: KeySet, options: { timeoutMs?: number } = {}): Promise<SaveStatus> {
+  const timeoutMs = options.timeoutMs === undefined ? undefined : timerMs(options.timeoutMs, 15_000);
+  const underlying: Promise<unknown>[] = [];
+  let cancelled = false;
+  const guard = <T>(call: () => T | Promise<T>, what: string): Promise<T> => {
+    const p = Promise.resolve().then(call);
+    underlying.push(p.catch(() => undefined));
+    return withTimeout(p, timeoutMs, what);
+  };
   const run = async (): Promise<SaveStatus> => {
     for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
-      const held = await withTimeout(store.load(), options.timeoutMs, 'load');
+      if (cancelled) throw new Error('key store save cancelled: it waited too long behind another call');
+      const held = await guard(() => store.load(), 'load');
       if (!(parseUtc(next.issued_at) > parseUtc(held.issued_at))) return 'not_newer';
-      if ((await withTimeout(store.save(next, held.issued_at), options.timeoutMs, 'save')) !== false) return 'saved';
+      if ((await guard(() => store.save(next, held.issued_at), 'save')) !== false) return 'saved';
     }
     return 'lost_race';
   };
   const queued = (chains.get(store) ?? Promise.resolve()).then(run, run);
-  chains.set(store, queued.catch(() => undefined));
-  return queued;
+  chains.set(store, queued.then(() => Promise.all(underlying), () => Promise.all(underlying)).catch(() => undefined));
+  const result = withTimeout(queued, timeoutMs === undefined ? undefined : Math.min(timeoutMs * 2 * MAX_SAVE_ATTEMPTS, MAX_TIMER_MS), 'save');
+  result.catch(() => void (cancelled = true));
+  return result;
 }
 
 /** `saveKeySet` as a boolean: whether it saved. */
@@ -225,9 +249,9 @@ export interface LicenceCheckerOptions {
   installationId?: string | null;
   now?: () => Date;
   skewMs?: number;
-  /** Bounds each key store load and save, in ms. Default 15000; 0 or less switches it off. */
-  storeTimeoutMs?: number;
-  /** After this many consecutive outages (default 3) `decideError` and `check()` raise the alarm. */
+  /** Bounds each key store load and save, in ms: an integer in [1, 2^31-1], default 15000 (NaN gives the default); `null` switches it off. */
+  storeTimeoutMs?: number | null;
+  /** After this many consecutive outages (an integer from 1, default 3; NaN gives the default) `checker.decideError` and `check()` raise the alarm. */
   alarmAfterUnavailable?: number;
 }
 
@@ -250,8 +274,8 @@ export interface LicenceChecker {
 }
 
 export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChecker {
-  const storeTimeoutMs = options.storeTimeoutMs === undefined ? 15_000 : options.storeTimeoutMs > 0 ? options.storeTimeoutMs : undefined;
-  const alarmAfter = options.alarmAfterUnavailable ?? 3;
+  const storeTimeoutMs = options.storeTimeoutMs === null ? undefined : timerMs(options.storeTimeoutMs, 15_000);
+  const alarmAfter = timerMs(options.alarmAfterUnavailable, 3);
   let outages = 0;
   const track = (error: unknown): LicenceDecision => {
     const decision = decideError(error);
@@ -274,7 +298,13 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
   return {
     decideError: track,
     async check() {
-      const held = await withTimeout(options.keyStore.load(), storeTimeoutMs, 'load');
+      let held: KeySet;
+      try {
+        held = await withTimeout(options.keyStore.load(), storeTimeoutMs, 'load');
+      } catch (e) {
+        // A store that fails or hangs is an outage like any other: hold, with the real error as the cause.
+        throw new LicenceUnavailable('key store load failed', { cause: e });
+      }
       // checkLicense (through walkKeyChain) reports a failed key fetch only as fetch_failed; keep the
       // real error here so a refusal is not mistaken for an outage.
       let keyError: unknown;
@@ -282,7 +312,11 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
         request: (body) => send({ method: 'POST', path: '/v1/licenses/check', body: JSON.stringify(body) }),
         fetchKeys: async (since) => {
           try {
-            return await send({ method: 'GET', path: `/v1/keys?since=${encodeURIComponent(since)}` });
+            const body = await send({ method: 'GET', path: `/v1/keys?since=${encodeURIComponent(since)}` });
+            // A 200 that is not a key set list is the key source failing too (and counts as an outage).
+            const sets = parseKeySetsResponse(body);
+            if (sets === null || sets.length > MAX_SETS_PER_PAGE) keyError = new LicenceUnavailable('key source answered with an unknown shape');
+            return body;
           } catch (e) {
             keyError = e;
             throw e;
@@ -307,6 +341,9 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
       let decision = decide(outcome);
       if (keyError !== undefined && outcome.state === 'rejected' && outcome.detail === 'fetch_failed') {
         decision = track(keyError); // a bug in the key fetch is thrown, not swallowed
+      } else if (outcome.state === 'outage') {
+        // The centre answered that it cannot tell (result error): hold, and raise the alarm when it keeps saying so.
+        decision = track(new LicenceUnavailable('licence server reports an error result'));
       } else {
         outages = 0;
       }

@@ -135,10 +135,12 @@ const checker = createLicenceChecker({ transport, keyStore, product: 'hotel', cl
 try {
   const { decision } = await checker.check();   // { action: 'grant' | 'close' | 'hold', alarm }
 } catch (e) {
-  const decision = decideError(e);              // uvek 'hold'; alarm samo za LicenceRefusal (401/403/4xx)
+  const decision = checker.decideError(e);      // uvek 'hold' (+ decision.cause); alarm za LicenceRefusal i posle 3 uzastopna ispada; slobodni decideError nema brojač
 }
 ```
 
 `close` samo za proveren odgovor da licenca nije aktivna; ispad i odgovor kome se ne veruje samo zadržavaju stanje.
+Store koji pukne ili visi (storeTimeoutMs, 15 s) daje `LicenceUnavailable` (hold). Najgore vreme do odluke je 3 pokušaja × 2 operacije × timeout. Deljeni store mora imati compare-and-save u `save`. Retry-After 0 ili prošli datum daje `null` (proizvod koristi svoj podrazumevani razmak).
+
 Šta `close` znači (odmah ili posle grace perioda) ostaje stvar proizvoda. Ugovor: `docs/plans/2026-12-22-licence-adapter-spec.md`.
 

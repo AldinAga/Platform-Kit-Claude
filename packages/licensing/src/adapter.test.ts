@@ -70,10 +70,10 @@ describe('classifyResponse', () => {
 
 describe('parseRetryAfter', () => {
   it('reads seconds and dates, caps absurd values, and ignores the rest', () => {
-    expect(parseRetryAfter('0')).toBe(0);
+    expect(parseRetryAfter('0')).toBeNull(); // no usable wait: the product's default applies
     expect(parseRetryAfter(' 5 ')).toBe(5000);
     expect(parseRetryAfter('99999999')).toBe(86_400_000);
-    expect(parseRetryAfter('Mon, 21 Dec 2026 09:00:00 GMT', now)).toBe(0);
+    expect(parseRetryAfter('Mon, 21 Dec 2026 09:00:00 GMT', now)).toBeNull(); // a date in the past
     for (const bad of [null, undefined, '', 'soon', '-5', '1.5', '10 seconds', 'Retry 21 Dec 2026', '2026-12-21T10:02:00Z', 'Infinity']) {
       expect(parseRetryAfter(bad)).toBeNull();
     }
@@ -428,7 +428,79 @@ describe('compare-and-save, exhaustively', () => {
   it('the checker times out a hanging store load', async () => {
     const hung: KeyStore = { load: () => new Promise<KeySet>(() => undefined), save: () => true };
     const checker = createLicenceChecker({ transport: centre2(), keyStore: hung, product: 'hotel', clientId: 'c-1', now: () => now, storeTimeoutMs: 20 });
-    await expect(checker.check()).rejects.toThrow(/timed out/);
+    const e = await checker.check().catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(LicenceUnavailable);
+    expect(((e as LicenceUnavailable).cause as Error).message).toMatch(/timed out/);
+    // the decision, not just a refusal: a hold with the cause
+    expect(checker.decideError(e)).toMatchObject({ action: 'hold', alarm: false });
+    const thrown = createLicenceChecker({ transport: centre2(), keyStore: { load: () => { throw new Error('disk'); }, save: () => true }, product: 'hotel', clientId: 'c-1', now: () => now });
+    expect(thrown.decideError(await thrown.check().catch((x: unknown) => x))).toMatchObject({ action: 'hold', cause: expect.any(Error) });
+  });
+
+  it('a store without CAS: a save that outlives its timeout cannot land after a newer one', async () => {
+    let held = root;
+    let calls = 0;
+    const log: string[] = [];
+    const store: KeyStore = {
+      load: () => held,
+      save: async (n) => {
+        const mine = ++calls;
+        if (mine === 1) await new Promise((r) => setTimeout(r, 80)); // first save hangs past the timeout
+        held = n;
+        log.push(n === A ? 'A' : 'B');
+        return undefined;
+      },
+    };
+    const first = saveKeySet(store, B, { timeoutMs: 20 }).catch((e: Error) => e.message);
+    const second = saveKeySet(store, A, { timeoutMs: 20 }).catch((e: Error) => e.message);
+    expect(await first).toMatch(/timed out/);
+    await second;
+    // the late B landed first, then the newer A: never A then B
+    expect(log).toEqual(['B', 'A']);
+    expect(held).toBe(A);
+  });
+
+  it('the checker passes storeTimeoutMs to the save: a hanging save is a saveError, not a hang', async () => {
+    const store: KeyStore = { load: () => root, save: () => new Promise<boolean>(() => undefined) };
+    const r = await createLicenceChecker({ transport: centre2(), keyStore: store, product: 'hotel', clientId: 'c-1', now: () => now, storeTimeoutMs: 20 }).check();
+    expect(r.decision.action).toBe('grant');
+    expect((r.saveError as Error).message).toMatch(/timed out/);
+  });
+
+  it('timer values are bounded: 0, NaN, huge and strings fall back instead of firing at once or never', async () => {
+    const slow: KeyStore = { load: async () => (await new Promise((r) => setTimeout(r, 30)), root), save: () => true };
+    for (const bad of [0, -5, NaN, 'x' as unknown as number]) {
+      expect(await saveKeySet(slow, A, { timeoutMs: bad })).toBe('saved'); // default 15 s, not 0 ms
+    }
+    expect(await saveKeySet(slow, A, { timeoutMs: 1e12 })).toBe('saved'); // clamped to 2^31-1, not an instant timeout
+  });
+
+  it('a 200 with an unknown shape from /v1/keys is an outage and counts toward the alarm', async () => {
+    const transport = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) => (req.path.startsWith('/v1/keys') ? ok({}) : centre2()(req));
+    const checker = createLicenceChecker({ transport, keyStore: createMemoryKeyStore(root), product: 'hotel', clientId: 'c-1', now: () => now, alarmAfterUnavailable: 2 });
+    const a = (await checker.check()).decision;
+    expect(a).toMatchObject({ action: 'hold', alarm: false });
+    expect((await checker.check()).decision).toMatchObject({ action: 'hold', alarm: true });
+  });
+
+  it('5xx on /v1/keys three times in a row raises the alarm', async () => {
+    const transport = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) => (req.path.startsWith('/v1/keys') ? err(503) : centre2()(req));
+    const checker = createLicenceChecker({ transport, keyStore: createMemoryKeyStore(root), product: 'hotel', clientId: 'c-1', now: () => now });
+    expect((await checker.check()).decision.alarm).toBe(false);
+    expect((await checker.check()).decision.alarm).toBe(false);
+    expect((await checker.check()).decision).toMatchObject({ action: 'hold', alarm: true });
+  });
+
+  it('a signed result:error (outage) keeps counting; it does not reset', async () => {
+    const transport = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) => {
+      if (req.path.startsWith('/v1/keys')) return ok({ keySets: [set2] });
+      const body = JSON.parse(req.body!) as { clientId: string; nonce: string };
+      const payload = { type: 'license_check', product: 'hotel', client_id: body.clientId, installation_id: null, nonce: body.nonce, result: 'error', subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null, error_code: 'internal', issued_at: '2026-12-21T10:00:00.000Z', expires_at: '2026-12-21T10:10:00.000Z' } as LicenseCheckPayload;
+      return ok({ signed: signLicenseCheck(payload, s2) });
+    };
+    const checker = createLicenceChecker({ transport, keyStore: createMemoryKeyStore(root), product: 'hotel', clientId: 'c-1', now: () => now, alarmAfterUnavailable: 2 });
+    expect((await checker.check()).decision).toMatchObject({ action: 'hold', alarm: false });
+    expect((await checker.check()).decision).toMatchObject({ action: 'hold', alarm: true });
   });
 });
 
