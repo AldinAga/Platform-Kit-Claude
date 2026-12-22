@@ -4,6 +4,8 @@
 // @author Ald1n <https://ald1n.com>
 import { checkLicense, MAX_SETS_PER_PAGE, parseKeySetsResponse } from './hosted-check.js';
 import type { LicenseCheckOutcome } from './hosted-check.js';
+import { acceptTrustedTime } from './evaluate.js';
+import type { VerifierMemory } from './evaluate.js';
 import type { KeySet } from './keyset.js';
 import { parseUtc } from './timestamp.js';
 import { isRecord } from './validate.js';
@@ -272,6 +274,13 @@ export interface LicenceCheckerOptions {
    */
   transport: (req: { method: 'GET' | 'POST'; path: string; body?: string }) => Promise<TransportResponse>;
   keyStore: KeyStore;
+  /**
+   * The product's licence verifier memory (the one it passes to evaluateLicense). When given, `check()` lowers its
+   * `highestNow` watermark to the `issued_at` of an answer that was just verified (signature, product, client, nonce just
+   * sent, freshness), so an honest user whose clock was wrong is not locked out (see acceptTrustedTime). Never from a
+   * rejected answer. `save` runs only when the value changed and must not race the product's own memory saves.
+   */
+  memoryStore?: { load(): VerifierMemory | Promise<VerifierMemory>; save(next: VerifierMemory): void | Promise<void> };
   product: string;
   clientId: string;
   installationId?: string | null;
@@ -302,7 +311,7 @@ export interface LicenceChecker {
    * network failure) is wrapped as LicenceUnavailable; the key fetch is classified the same way, so a
    * 401/403 on /v1/keys is an alarm and a 429 carries its retryAfterMs.
    */
-  check(): Promise<{ outcome: LicenseCheckOutcome; decision: LicenceDecision; saveError?: unknown }>;
+  check(): Promise<{ outcome: LicenseCheckOutcome; decision: LicenceDecision; saveError?: unknown; memoryError?: unknown }>;
 }
 
 export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChecker {
@@ -383,7 +392,17 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
           saveError = safeCause(e); // a store error may carry credentials or paths: name, message and code only
         }
       }
-      return saveError === undefined ? { outcome, decision } : { outcome, decision, saveError };
+      let memoryError: unknown;
+      if (options.memoryStore && outcome.state !== 'rejected') {
+        try {
+          const memory = await withTimeout(options.memoryStore.load(), storeTimeoutMs, 'memory load');
+          const next = acceptTrustedTime(memory, outcome.payload.issued_at);
+          if (next !== memory) await withTimeout(options.memoryStore.save(next), storeTimeoutMs, 'memory save');
+        } catch (e) {
+          memoryError = safeCause(e); // never changes the decision
+        }
+      }
+      return { outcome, decision, ...(saveError === undefined ? {} : { saveError }), ...(memoryError === undefined ? {} : { memoryError }) };
     },
   };
 }

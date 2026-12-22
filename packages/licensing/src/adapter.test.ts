@@ -17,8 +17,9 @@ import {
   type KeyStore,
   type TransportResponse,
 } from './adapter.js';
-import { generateSigningKeyPair, signKeySet, signLicenseCheck, type KeySet, type LicenseCheckPayload } from './index.js';
+import { EMPTY_MEMORY, generateSigningKeyPair, signKeySet, signLicenseCheck, type KeySet, type LicenseCheckPayload } from './index.js';
 import type { LicenseCheckOutcome } from './hosted-check.js';
+import type { VerifierMemory } from './evaluate.js';
 
 const now = new Date('2026-12-21T10:01:00.000Z');
 const k1 = generateSigningKeyPair();
@@ -148,6 +149,48 @@ describe('createLicenceChecker', () => {
   }
   const make = (transport: ReturnType<typeof centre>['transport'], keyStore: KeyStore = createMemoryKeyStore(root)) =>
     ({ keyStore, checker: createLicenceChecker({ transport, keyStore, product: 'hotel', clientId: 'c-1', now: () => now }) });
+
+  describe('memoryStore: the watermark is lowered only from an answer that was just verified', () => {
+    const high: VerifierMemory = { ...EMPTY_MEMORY, highestNow: '2026-12-25T00:00:00.000Z' };
+    const holder = (m: VerifierMemory) => {
+      const h = { m, saves: 0 };
+      return Object.assign(h, { load: () => h.m, save: (n: VerifierMemory) => { h.m = n; h.saves++; } });
+    };
+    const run = (transport: ReturnType<typeof centre>['transport'], ms: ReturnType<typeof holder>) =>
+      createLicenceChecker({ transport, keyStore: createMemoryKeyStore(root), memoryStore: ms, product: 'hotel', clientId: 'c-1', now: () => now }).check();
+
+    it('active and inactive answers lower highestNow to their signed issued_at', async () => {
+      for (const over of [{}, { result: 'suspended' as const, ...none }]) {
+        const ms = holder(high);
+        await run(centre(over).transport, ms);
+        expect(ms.m.highestNow).toBe('2026-12-21T10:00:00.000Z');
+        expect(ms.saves).toBe(1);
+      }
+    });
+    it('a rejected answer (wrong signer, wrong product, expired) never touches it', async () => {
+      for (const t of [centre({}, s2).transport, centre({ product: 'pos' }).transport, centre({ issued_at: '2026-12-21T09:00:00.000Z', expires_at: '2026-12-21T09:10:00.000Z' }).transport]) {
+        const ms = holder(high);
+        const r = await run(t, ms);
+        expect(r.outcome.state).toBe('rejected');
+        expect(ms.m).toBe(high);
+        expect(ms.saves).toBe(0);
+      }
+    });
+    it('a transport error never touches it; a watermark already lower is left alone and not saved', async () => {
+      const ms = holder(high);
+      await expect(createLicenceChecker({ transport: async () => err(503), keyStore: createMemoryKeyStore(root), memoryStore: ms, product: 'hotel', clientId: 'c-1', now: () => now }).check()).rejects.toBeInstanceOf(LicenceUnavailable);
+      expect(ms.saves).toBe(0);
+      const low = holder({ ...EMPTY_MEMORY, highestNow: '2026-12-21T09:00:00.000Z' });
+      await run(centre({}).transport, low);
+      expect(low.saves).toBe(0);
+    });
+    it('a failing memory store is reported as memoryError and the decision stands', async () => {
+      const bad = { load: () => { throw new Error('disk'); }, save: () => undefined };
+      const r = await createLicenceChecker({ transport: centre({}).transport, keyStore: createMemoryKeyStore(root), memoryStore: bad, product: 'hotel', clientId: 'c-1', now: () => now }).check();
+      expect(r.decision.action).toBe('grant');
+      expect((r.memoryError as { message: string }).message).toBe('disk');
+    });
+  });
 
   it('active grants, suspended closes; the request is a POST to /v1/licenses/check with clientId and nonce', async () => {
     const c = centre({});

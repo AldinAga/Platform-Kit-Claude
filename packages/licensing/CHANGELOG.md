@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased (next minor, not published)
+## 0.9.0
+
+Adapter: optional `memoryStore: { load, save }` on `createLicenceChecker`. After a check whose answer was just verified (signature, product, client, nonce sent now, freshness; never a rejected answer or a transport error), `check()` calls `acceptTrustedTime` with that answer's signed `issued_at`, so the clock watermark below is lowered when the clock was wrong and an honest user is not left locked out. A failing store is `memoryError` in the result and never changes the decision.
+
+What a consumer must do for the watermark (this release carries it; the fix is open until they do):
+
+- Persist the memory `evaluateLicense` returns, including `highestNow`, after every successful evaluation, and pass it back on the next one. A store that copies named fields only (POS `mergeMemory`) must carry `highestNow`; a service that does not write memory on evaluate (hotel `licence.service`) must start to.
+- Pass `memoryStore` to `createLicenceChecker` (the same store the memory above lives in, serialised with its other saves).
+- Vendor this version: older ones neither compute nor keep the field.
 
 Fix: setting the local clock back after expiry revived a licence. Rollback detection looked only at `issued_at` and the server time, and offline there is no server time.
 
