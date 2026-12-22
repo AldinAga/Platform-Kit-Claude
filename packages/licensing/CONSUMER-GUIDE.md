@@ -53,12 +53,15 @@ pravilom iz tabele i `update(fn)` koji u jednoj transakciji čita, primeni `fn` 
   poseban kod, samo ispravno spajanje iz odeljka 2. Ali "nova" znači novo potpisana, ne samo ponovo preuzeta:
   - Bez veze sa Centralnim Adminom nema oporavka. Korisnik ostaje zaključan (`clock_rollback`) dok stvarno vreme ne
     stigne do watermarka, najduže do `grace_until` te licence.
-  - Centralni Admin ne potpisuje licencu ponovo po satu. Pri `GET` licence (Admin Panel
-    `installation-api.service.ts`, `refreshDue`) izdaje novu reviziju tek kad do `valid_until` ostane manje od polovine
-    trajanja te licence, samo za pretplatu u stanju `trial`, `active` ili `past_due` i dok `valid_until` ne dostigne
-    kraj perioda pretplate. Ponovo preuzimanje iste licence (isti `issued_at`) ne oslobađa watermark.
-  - Zato ne računaj da će sveža licenca stići u roku od sat vremena. Brži oporavak ne zavisi od ritma licence: potpisan
-    odgovor na `POST /v1/licenses/check` i `acceptTrustedTime` (niže).
+  - Uz vezu, Centralni Admin (Admin Panel `installation-api.service.ts`, `LICENSE_FRESHNESS_MS` = 1 h, `refreshDue`
+    sa `keepTerm`) pri `GET` licence potpiše istu licencu ponovo, sa novim `issued_at` i istim `valid_until`, ako je
+    stara više od sat vremena. Sveža licenca zato stiže oko sat posle sledećeg preuzimanja licence. `heartbeat`
+    (`statusOnly`) ne potpisuje ništa, pa ga ne računaj kao oporavak.
+  - Isto preuzimanje unutar sat vremena vraća licencu sa istim `issued_at` i watermark se ne oslobađa. Licenca koja
+    zaključava (pretplata suspendovana/otkazana ili istekao grace bez safe mode) se ne potpisuje ponovo: njena prava
+    odlučuju sat i verifikator.
+  - Obnova trajanja (nov `valid_until`) je poseban događaj: kad ostane manje od polovine najdužeg zakupa proizvoda i
+    pretplata je u stanju `trial`, `active` ili `past_due`.
 - Potpisan odgovor na `POST /v1/licenses/check`: u `createLicenceChecker` prosledi
   `memoryStore: { update(fn) }` i `onMemoryError`. Adapter posle PROVERENOG odgovora (potpis, product, client, nonce koji
   si upravo poslao, svežina) poziva `update` sa `acceptTrustedTime(memory, payload.issued_at)`. `check()` ne čeka taj
