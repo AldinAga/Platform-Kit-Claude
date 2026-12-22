@@ -90,13 +90,13 @@
   ],
   "jmbg": [
     {
-      "input": "0101990710008",
+      "input": "0101990001236",
       "valid": true,
       "fault": null,
-      "note": "hand-computed"
+      "note": "region 00 is not assigned, so this is not anyone's number"
     },
     {
-      "input": "0101990710007",
+      "input": "0101990001237",
       "valid": false,
       "fault": "check_digit"
     },
@@ -109,30 +109,42 @@
     {
       "input": "010199071000",
       "valid": false,
-      "fault": null,
+      "fault": "format",
       "note": "twelve digits"
     },
     {
       "input": "01019907100088",
       "valid": false,
-      "fault": null,
+      "fault": "format",
       "note": "fourteen digits"
     },
     {
       "input": "",
       "valid": false,
-      "fault": null
+      "fault": "format"
     },
     {
       "input": "010199071000a",
       "valid": false,
-      "fault": null
+      "fault": "format"
     },
     {
-      "input": "0101990710008\n",
+      "input": "0101990001236\n",
       "valid": false,
-      "fault": null,
+      "fault": "format",
       "note": "trailing newline"
+    },
+    {
+      "input": " 101990001236",
+      "valid": false,
+      "fault": "format",
+      "note": "a space in place of the first digit (13 characters)"
+    },
+    {
+      "input": "+101990001236",
+      "valid": false,
+      "fault": "format",
+      "note": "a plus in place of the first digit (13 characters)"
     },
     {
       "input": "2902992500000",
@@ -213,7 +225,7 @@
       "note": "31 April"
     }
   ],
-  "mb": [
+  "mbShape": [
     {
       "input": "07036540",
       "valid": true
@@ -241,52 +253,228 @@
   ],
   "bankAccount": [
     {
-      "input": "160-0000000123456-78",
-      "valid": true
+      "input": "160-123456-54",
+      "valid": true,
+      "shape": true,
+      "note": "hyphenated, short middle part"
     },
     {
-      "input": "160-1-78",
-      "valid": true
+      "input": "160-0000000123456-54",
+      "valid": true,
+      "shape": true,
+      "note": "middle part padded to 13"
+    },
+    {
+      "input": "160000000012345654",
+      "valid": true,
+      "shape": true,
+      "note": "18 digits"
+    },
+    {
+      "input": "160-123456-55",
+      "valid": false,
+      "shape": true,
+      "note": "wrong control number"
+    },
+    {
+      "input": "160-1-73",
+      "valid": true,
+      "shape": true,
+      "note": "hyphenated, short middle part"
+    },
+    {
+      "input": "160-0000000000001-73",
+      "valid": true,
+      "shape": true,
+      "note": "middle part padded to 13"
+    },
+    {
+      "input": "160000000000000173",
+      "valid": true,
+      "shape": true,
+      "note": "18 digits"
+    },
+    {
+      "input": "160-1-74",
+      "valid": false,
+      "shape": true,
+      "note": "wrong control number"
+    },
+    {
+      "input": "265-1100000000012-97",
+      "valid": true,
+      "shape": true,
+      "note": "hyphenated, short middle part"
+    },
+    {
+      "input": "265-1100000000012-97",
+      "valid": true,
+      "shape": true,
+      "note": "middle part padded to 13"
+    },
+    {
+      "input": "265110000000001297",
+      "valid": true,
+      "shape": true,
+      "note": "18 digits"
+    },
+    {
+      "input": "265-1100000000012-01",
+      "valid": false,
+      "shape": true,
+      "note": "wrong control number"
+    },
+    {
+      "input": "205-9999999999999-46",
+      "valid": true,
+      "shape": true,
+      "note": "hyphenated, short middle part"
+    },
+    {
+      "input": "205-9999999999999-46",
+      "valid": true,
+      "shape": true,
+      "note": "middle part padded to 13"
+    },
+    {
+      "input": "205999999999999946",
+      "valid": true,
+      "shape": true,
+      "note": "18 digits"
+    },
+    {
+      "input": "205-9999999999999-47",
+      "valid": false,
+      "shape": true,
+      "note": "wrong control number"
+    },
+    {
+      "input": "840-0000000000000-31",
+      "valid": true,
+      "shape": true,
+      "note": "hyphenated, short middle part"
+    },
+    {
+      "input": "840-0000000000000-31",
+      "valid": true,
+      "shape": true,
+      "note": "middle part padded to 13"
+    },
+    {
+      "input": "840000000000000031",
+      "valid": true,
+      "shape": true,
+      "note": "18 digits"
+    },
+    {
+      "input": "840-0000000000000-32",
+      "valid": false,
+      "shape": true,
+      "note": "wrong control number"
+    },
+    {
+      "input": "160-0000000123456-54",
+      "valid": true,
+      "shape": true,
+      "note": "worked by hand: 1600000000123456 x 100 mod 97 = 44, 98 - 44 = 54"
+    },
+    {
+      "input": "160-0000000123456-78",
+      "valid": false,
+      "shape": true,
+      "note": "the control number the first draft of this package wrongly accepted"
+    },
+    {
+      "input": "160-0000000123456-99",
+      "valid": false,
+      "shape": true
+    },
+    {
+      "input": "160-0000000123456-00",
+      "valid": false,
+      "shape": true
+    },
+    {
+      "input": "160-0000000123456-01",
+      "valid": false,
+      "shape": true
     },
     {
       "input": "160-00000001234567-78",
-      "valid": false
+      "valid": false,
+      "shape": false,
+      "note": "fourteen digits in the middle"
     },
     {
       "input": "16-123-78",
-      "valid": false
+      "valid": false,
+      "shape": false
     },
     {
       "input": "160123456778",
-      "valid": false
+      "valid": false,
+      "shape": false,
+      "note": "twelve digits"
     },
     {
       "input": "160-123-7",
-      "valid": false
+      "valid": false,
+      "shape": false
     },
     {
       "input": "160--78",
-      "valid": false
+      "valid": false,
+      "shape": false
     },
     {
       "input": "160-123-78\n",
-      "valid": false
+      "valid": false,
+      "shape": false
     },
     {
       "input": "",
-      "valid": false
+      "valid": false,
+      "shape": false
+    },
+    {
+      "input": "１６０-123-54",
+      "valid": false,
+      "shape": false,
+      "note": "full-width digits"
     }
   ],
   "mask": [
     {
-      "input": "0101990710008",
-      "output": "•••••••••0008"
+      "input": "0101990001236",
+      "output": "•••••••••1236"
     }
   ],
   "maskThrows": [
     "",
     "123",
     "010199071000",
-    "0101990710008x"
+    "0101990001236x"
+  ],
+  "formatBankAccount": [
+    {
+      "input": "160-1-73",
+      "output": "160-0000000000001-73"
+    },
+    {
+      "input": "160000000000000173",
+      "output": "160-0000000000001-73"
+    },
+    {
+      "input": "160-0000000000001-73",
+      "output": "160-0000000000001-73"
+    },
+    {
+      "input": "160-1",
+      "output": null
+    },
+    {
+      "input": "",
+      "output": null
+    }
   ]
 }

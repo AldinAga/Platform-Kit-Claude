@@ -21,6 +21,19 @@ function jmbgCheck(first12) {
   const k = rest === 0 ? 0 : 11 - rest;
   return k > 9 ? 0 : k;
 }
+// Bank account control number as the NBS text words it: multiply the first 16 digits by 100, divide by 97, take the
+// remainder from 98. Done here on the whole number as a string long division, not as the code's running remainder.
+function accountControl(first16) {
+  const n = first16 + '00';
+  let rest = 0;
+  for (let i = 0; i < n.length; i += 4) rest = Number(String(rest) + n.slice(i, i + 4)) % 97;
+  return 98 - rest;
+}
+const account = (bank, num) => {
+  const sixteen = bank + num.padStart(13, '0');
+  const c = String(accountControl(sixteen)).padStart(2, '0');
+  return { sixteen, c };
+};
 const pib = (first8) => first8 + pibCheck(first8);
 const jmbg = (first12) => first12 + jmbgCheck(first12);
 
@@ -42,14 +55,16 @@ const vectors = {
     ...['00000000', '99999999', '12345678'].map((f) => ({ input: pib(f), valid: true, note: 'computed' })),
   ],
   jmbg: [
-    { input: '0101990710008', valid: true, fault: null, note: 'hand-computed' },
-    { input: '0101990710007', valid: false, fault: 'check_digit' },
+    { input: jmbg('010199000123'), valid: true, fault: null, note: 'region 00 is not assigned, so this is not anyone\'s number' },
+    { input: jmbg('010199000123').slice(0, 12) + ((Number(jmbg('010199000123')[12]) + 1) % 10), valid: false, fault: 'check_digit' },
     { input: '3102990710005', valid: false, fault: 'date', note: '31 Feb 1990 with a correct check digit' },
-    { input: '010199071000', valid: false, fault: null, note: 'twelve digits' },
-    { input: '01019907100088', valid: false, fault: null, note: 'fourteen digits' },
-    { input: '', valid: false, fault: null },
-    { input: '010199071000a', valid: false, fault: null },
-    { input: '0101990710008\n', valid: false, fault: null, note: 'trailing newline' },
+    { input: '010199071000', valid: false, fault: 'format', note: 'twelve digits' },
+    { input: '01019907100088', valid: false, fault: 'format', note: 'fourteen digits' },
+    { input: '', valid: false, fault: 'format' },
+    { input: '010199071000a', valid: false, fault: 'format' },
+    { input: jmbg('010199000123') + '\n', valid: false, fault: 'format', note: 'trailing newline' },
+    { input: ' ' + jmbg('010199000123').slice(1), valid: false, fault: 'format', note: 'a space in place of the first digit (13 characters)' },
+    { input: '+' + jmbg('010199000123').slice(1), valid: false, fault: 'format', note: 'a plus in place of the first digit (13 characters)' },
     { input: jmbg('290299250000'), valid: true, fault: null, note: '29 Feb 1992, leap year' },
     { input: jmbg('290299050000'), valid: false, fault: 'date', note: '29 Feb 1990' },
     { input: jmbg('290280071000'), valid: false, fault: 'date', note: 'YYY 800 is 1800: no 29 Feb' },
@@ -64,18 +79,41 @@ const vectors = {
     { input: jmbg('011399071000'), valid: false, fault: 'date', note: 'month 13' },
     { input: jmbg('310499071000'), valid: false, fault: 'date', note: '31 April' },
   ],
-  mb: [
+  mbShape: [
     { input: '07036540', valid: true }, { input: '7036540', valid: false }, { input: '070365401', valid: false },
     { input: '0703654a', valid: false }, { input: '', valid: false }, { input: '07036540\n', valid: false },
   ],
   bankAccount: [
-    { input: '160-0000000123456-78', valid: true }, { input: '160-1-78', valid: true },
-    { input: '160-00000001234567-78', valid: false }, { input: '16-123-78', valid: false },
-    { input: '160123456778', valid: false }, { input: '160-123-7', valid: false }, { input: '160--78', valid: false },
-    { input: '160-123-78\n', valid: false }, { input: '', valid: false },
+    ...[['160', '123456'], ['160', '1'], ['265', '1100000000012'], ['205', '9999999999999'], ['840', '0000000000000']].flatMap(([b, n]) => {
+      const { c } = account(b, n);
+      const sixteen = b + n.padStart(13, '0');
+      return [
+        { input: `${b}-${n}-${c}`, valid: true, shape: true, note: 'hyphenated, short middle part' },
+        { input: `${b}-${n.padStart(13, '0')}-${c}`, valid: true, shape: true, note: 'middle part padded to 13' },
+        { input: sixteen + c, valid: true, shape: true, note: '18 digits' },
+        { input: `${b}-${n}-${String((Number(c) % 97) + 1).padStart(2, '0')}`, valid: false, shape: true, note: 'wrong control number' },
+      ];
+    }),
+    { input: '160-0000000123456-54', valid: true, shape: true, note: 'worked by hand: 1600000000123456 x 100 mod 97 = 44, 98 - 44 = 54' },
+    { input: '160-0000000123456-78', valid: false, shape: true, note: 'the control number the first draft of this package wrongly accepted' },
+    { input: '160-0000000123456-99', valid: false, shape: true },
+    { input: '160-0000000123456-00', valid: false, shape: true },
+    { input: '160-0000000123456-01', valid: false, shape: true },
+    { input: '160-00000001234567-78', valid: false, shape: false, note: 'fourteen digits in the middle' },
+    { input: '16-123-78', valid: false, shape: false },
+    { input: '160123456778', valid: false, shape: false, note: 'twelve digits' },
+    { input: '160-123-7', valid: false, shape: false },
+    { input: '160--78', valid: false, shape: false },
+    { input: '160-123-78\n', valid: false, shape: false },
+    { input: '', valid: false, shape: false },
+    { input: '１６０-123-54', valid: false, shape: false, note: 'full-width digits' },
   ],
-  mask: [{ input: '0101990710008', output: '•••••••••0008' }],
-  maskThrows: ['', '123', '010199071000', '0101990710008x'],
+  mask: [{ input: jmbg('010199000123'), output: '•••••••••' + jmbg('010199000123').slice(-4) }],
+  maskThrows: ['', '123', '010199071000', jmbg('010199000123') + 'x'],
+  formatBankAccount: [
+    { input: '160-1-73', output: '160-0000000000001-73' }, { input: '160000000000000173', output: '160-0000000000001-73' },
+    { input: '160-0000000000001-73', output: '160-0000000000001-73' }, { input: '160-1', output: null }, { input: '', output: null },
+  ],
 };
 writeFileSync(new URL('../vectors/legal-ids-v1.json', import.meta.url), JSON.stringify(vectors, null, 2) + '\n');
 console.log('written');
