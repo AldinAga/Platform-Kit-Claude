@@ -132,7 +132,9 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
 
   // 7. Clock rollback against everything trustworthy we have seen.
   // A licence issued after everything seen before is signed proof of the real time: it ends a watermark that a
-  // clock set far ahead (or an NTP correction) left too high. It cannot be forged offline.
+  // clock set far ahead (or an NTP correction) left too high. It cannot be forged offline. It also only arrives online:
+  // the hub re-signs on a licence GET (not on a heartbeat) once the stored licence is over an hour old, so a connected
+  // client gets a fresh issued_at about an hour after its next download; an offline one cannot recover.
   const fresh = issuedMs > memoryIssuedMs;
   const watermarkMs = fresh ? -Infinity : memoryNowMs;
   const reference = Math.max(issuedMs, memoryIssuedMs, memoryServerMs, watermarkMs);
