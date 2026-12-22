@@ -422,7 +422,8 @@ signed payload whose `type` is `"license"`. A set may carry an optional `expires
 `expires_at` the result is `expired_keyset`; the signature is checked first, and the TRUSTED set's own
 `expires_at` is never consulted, so an expired set can still accept its successor. The verifiers
 (`evaluateLicense`, `verifySignedLicenseCheck`) refuse with `expired_keyset` once `now` reaches the trusted
-set's `expires_at`. Every rejection reason appears at least once.
+set's `expires_at`. A publisher should give a set about 400 days (the key is rotated yearly or on suspicion) and raise an
+alarm 30 days before `expires_at`; a set not renewed in time puts every client that checks it into hold. Every rejection reason appears at least once.
 
 ### The vector keys
 
