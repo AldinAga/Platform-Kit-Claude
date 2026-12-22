@@ -12,6 +12,15 @@ import { getMinorUnitMultiplier } from './currency.js';
 export type { Money } from './types.js';
 
 /**
+ * Rounds to the nearest integer, a half going AWAY from zero (2.5 -> 3, -2.5 -> -3, -0.5 -> -1), and never
+ * returns -0. Math.round rounds a negative half toward +infinity (-0.5 -> -0, -2.5 -> -2), which makes a
+ * reversal (storno) of an odd amount disagree with the original by 1 minor unit: 3 at 20% VAT gives 1, -3 gave 0.
+ */
+export function roundHalfAwayFromZero(x: number): number {
+  return x < 0 ? -Math.round(-x) + 0 : Math.round(x) + 0;
+}
+
+/**
  * Creates a Money value from minor units (smallest currency unit)
  */
 export function fromMinor(amountMinor: number, currency: CurrencyCode): Money {
@@ -27,7 +36,7 @@ export function fromMinor(amountMinor: number, currency: CurrencyCode): Money {
   }
 
   return Object.freeze({
-    amount_minor: amountMinor,
+    amount_minor: amountMinor + 0, // + 0 turns -0 into 0
     currency_code: currency,
   });
 }
@@ -41,7 +50,7 @@ export function fromMajor(amountMajor: number, currency: CurrencyCode): Money {
   }
 
   const multiplier = getMinorUnitMultiplier(currency);
-  const amountMinor = Math.round(amountMajor * multiplier);
+  const amountMinor = roundHalfAwayFromZero(amountMajor * multiplier);
 
   return fromMinor(amountMinor, currency);
 }
@@ -80,7 +89,7 @@ export function multiply(money: Money, factor: number): Money {
   if (!Number.isFinite(factor)) {
     throw new MoneyError('Factor must be finite', 'INVALID_FACTOR');
   }
-  return fromMinor(Math.round(money.amount_minor * factor), money.currency_code);
+  return fromMinor(roundHalfAwayFromZero(money.amount_minor * factor), money.currency_code);
 }
 
 /**
@@ -93,7 +102,7 @@ export function divide(money: Money, divisor: number): Money {
   if (divisor === 0) {
     throw new MoneyError('Division by zero', 'DIVISION_BY_ZERO');
   }
-  return fromMinor(Math.round(money.amount_minor / divisor), money.currency_code);
+  return fromMinor(roundHalfAwayFromZero(money.amount_minor / divisor), money.currency_code);
 }
 
 /**
@@ -146,7 +155,7 @@ export function allocate(money: Money, ratios: readonly number[]): readonly Mone
       // Last item gets remainder to ensure sum equals original
       amount = remaining;
     } else {
-      amount = Math.round((money.amount_minor * ratios[i]) / totalRatio);
+      amount = roundHalfAwayFromZero((money.amount_minor * ratios[i]) / totalRatio);
       remaining -= amount;
     }
 
@@ -277,7 +286,7 @@ export function toMinor(money: Money): number {
  */
 export function roundToMinor(amount: number, currency: CurrencyCode): number {
   const multiplier = getMinorUnitMultiplier(currency);
-  return Math.round(amount * multiplier);
+  return roundHalfAwayFromZero(amount * multiplier);
 }
 
 // ============================================================================
@@ -302,7 +311,7 @@ export function round(amount: number, currency: CurrencyCode, mode: RoundingMode
       rounded = Math.floor(exactMinor);
       break;
     case 'nearest':
-      rounded = Math.round(exactMinor);
+      rounded = roundHalfAwayFromZero(exactMinor);
       break;
     case 'toward_zero':
       rounded = exactMinor >= 0 ? Math.floor(exactMinor) : Math.ceil(exactMinor);

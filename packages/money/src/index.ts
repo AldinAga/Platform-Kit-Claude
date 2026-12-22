@@ -37,6 +37,7 @@ export {
   toMajor,
   toMinor,
   roundToMinor,
+  roundHalfAwayFromZero,
   round,
   MoneyError,
   type RoundingMode,
