@@ -15,6 +15,8 @@ verifikator, u svakom jeziku, mora da prati i da ga vezuje za pin. Dva izvora is
 se mogu razići; jedan ne može. Odluka orkestratora i vlasnika od 20.12.2026. Vraćamo se na nju ako
 jedan ključ ikada bude potpisivao za više izdavalaca.
 
+Za proizvode koji proveravaju licencu: vidi [CONSUMER-GUIDE.md](CONSUMER-GUIDE.md) (čuvanje memorije, `expired_keyset`, ugovorni test, šta ne raditi).
+
 ## Ugovorni test licence
 
 `@platform/licensing/contract` izvozi `runLicenseContract({ describe, it })`. Test generiše svoje ključeve
