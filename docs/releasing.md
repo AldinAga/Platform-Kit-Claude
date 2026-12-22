@@ -16,7 +16,10 @@ Example for `@platform/licensing`; other packages work the same with their own n
 6. Hash it in Node, not through PowerShell redirection:
    `node -e "const c=require('crypto'),f=require('fs');const b=f.readFileSync(process.argv[1]);console.log(b.length,'sha512-'+c.createHash('sha512').update(b).digest('base64'))" <tgz>`
 7. For `@platform/licensing`, add the version and hash to `releases.json`, open a PR and merge it.
-   The consumer check below reads that file.
+   The consumer check below reads that file. The tag from step 4 is older than this entry, so its `releases.json`
+   does not list the version: never run the check with `--ref <pkg>-v<version>` (exit 2, "not in releases.json").
+   Use the default (master) or `--ref <SHA of the merge commit of this releases PR>`, and put that SHA in
+   `KIT_SHA` (`docs/consumer-vendor-integrity-step.md`) in the next docs PR.
 8. Tell the three product sessions the path, size and hash. Each one:
    - copies the file into `vendor/platform/` (file copy, not shell redirection), removes the old tarball,
    - changes the `file:` reference in `package.json`, runs `pnpm install` so the lockfile updates,
@@ -24,7 +27,8 @@ Example for `@platform/licensing`; other packages work the same with their own n
    - adds the hash check to its PR checklist and CI (below), and `pnpm vendor-check vendor/platform` is run from this kit before the PR is merged,
    - runs the hash check in its CI or locally:
      `curl -fsSL https://raw.githubusercontent.com/AldinAga/Platform-Kit-Claude/master/tools/check-vendored-licensing.mjs | node --input-type=module - vendor/platform/platform-licensing-<version>.tgz`
-     Exit 1 means the vendored file differs from the release; exit 2 means the version is missing from `releases.json`.
+     Exit 1 means the vendored file differs from the release; exit 2 means the version is missing from `releases.json`
+     (the message says which ref was read; a release tag never lists its own version, see step 7).
 9. When the products have merged, run `pnpm vendor-check <vendor-dir>...` here against each product's
    `vendor/platform` (from origin/master) to confirm all three carry the same content.
 

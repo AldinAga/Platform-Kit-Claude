@@ -23,6 +23,14 @@ const run = (name, content) => {
 test('same bytes: exit 0', () => assert.equal(run('platform-licensing-1.2.3.tgz', bytes).status, 0));
 test('one byte differs: exit 1', () => assert.equal(run('platform-licensing-1.2.3.tgz', Buffer.from('tarball byteS')).status, 1));
 test('version missing from the table: exit 2, never a pass', () => assert.equal(run('platform-licensing-9.9.9.tgz', bytes).status, 2));
+test('a missing version names the ref to use instead of a release tag', () => {
+  const f = join(dir, 'platform-licensing-9.9.9.tgz');
+  writeFileSync(f, bytes);
+  const r = spawnSync(process.execPath, [script, '--ref', 'licensing-v9.9.9', '--releases', releases, f], { encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /not in releases\.json/);
+  assert.match(r.stderr, /release tag cannot list its own version/);
+});
 test('wrong file name: exit 2', () => assert.equal(run('other-1.2.3.tgz', bytes).status, 2));
 test('a malformed --ref is refused before any request: exit 2', () => {
   const f = join(dir, 'platform-licensing-1.2.3.tgz');

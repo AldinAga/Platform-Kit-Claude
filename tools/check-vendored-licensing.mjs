@@ -46,6 +46,10 @@ async function main(argv) {
   const r = expectedFor(releases, file);
   if (r.error) {
     console.error(r.error);
+    // The tag is cut before the hash exists (docs/releasing.md steps 4-7): its releases.json never lists its own version.
+    if (r.error.endsWith('is not in releases.json')) {
+      console.error(`  checked ref: ${local ? `local file ${local}` : ref}. A release tag cannot list its own version; use --ref <the commit that added it> (the releases PR merge commit, or master).`);
+    }
     return 2;
   }
   const actual = 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64');
