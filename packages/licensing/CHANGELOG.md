@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (next minor, not published)
+## 0.8.0
 
 Optional `expires_at` on a key set (`KeySet`, `KeySetPayload`, part of the signed bytes). Sets without it behave exactly as before.
 
