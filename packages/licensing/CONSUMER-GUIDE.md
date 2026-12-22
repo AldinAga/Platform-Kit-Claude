@@ -105,7 +105,7 @@ runLicenseContract({ describe, it }, {
 
 `evaluate` mora da prođe kroz isto što i zahtev u produkciji (učitaj memoriju, `evaluateLicense`, sačuvaj vraćenu
 memoriju). `reset` i `restart` su obavezni uz `evaluate`; svi mogu biti async. Blok "local clock contract" (stiže sa
-izdanjem posle 0.9.1) pada za proizvod koji: ne čuva memoriju, drži je samo u RAM-u, čuva samo stara tri polja ili
+izdanjem 0.9.2) pada za proizvod koji: ne čuva memoriju, drži je samo u RAM-u, čuva samo stara tri polja ili
 spaja po većoj vrednosti.
 
 ## 6. Ne radi ovo
