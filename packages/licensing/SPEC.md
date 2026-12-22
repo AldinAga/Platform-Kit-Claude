@@ -268,6 +268,7 @@ guard off. These checks happen before the rules below and do not produce a state
 | #   | Condition                                                                                                   | Result                      |
 | --- | ----------------------------------------------------------------------------------------------------------- | --------------------------- |
 | 1   | Envelope is not an object, `format != 1`, `key_id`/`signature` not strings, or the payload is missing a field of section 2, has `type` other than `"license"`, has a wrong type (`revision` must be a non-negative safe integer), has an unknown `subscription_status` / `expiry_mode`, or `limits` has a value that is neither a non-negative safe integer nor `null` | `INVALID` / `bad_format` |
+| 1b  | The trusted set has an `expires_at` and `now >= expires_at` (a malformed stored value counts as expired) | `INVALID` / `expired_keyset` |
 | 2   | `issued_at` is unparsable, or no key matches `key_id` and is active at `issued_at` (section 5)               | `INVALID` / `unknown_key`   |
 | 3   | The signature does not verify (including any malformed or non-canonical signature, or a malformed public key) | `INVALID` / `bad_signature` |
 | 4   | `payload.installation_id != installationId`                                                                  | `INVALID` / `wrong_installation` |
@@ -422,8 +423,8 @@ signed payload whose `type` is `"license"`. A set may carry an optional `expires
 `expires_at` the result is `expired_keyset`; the signature is checked first, and the TRUSTED set's own
 `expires_at` is never consulted, so an expired set can still accept its successor. The verifiers
 (`evaluateLicense`, `verifySignedLicenseCheck`) refuse with `expired_keyset` once `now` reaches the trusted
-set's `expires_at`. A publisher should give a set about 400 days (the key is rotated yearly or on suspicion) and raise an
-alarm 30 days before `expires_at`; a set not renewed in time puts every client that checks it into hold. Every rejection reason appears at least once.
+set's `expires_at`. A vector case may carry its own `trusted_keys`, which replaces the file's for that case (the licence and check files use it for the expiry cases). A publisher should give a set about 400 days (the key is rotated yearly or on suspicion) and raise an
+alarm 30 days before `expires_at`; a set not renewed in time puts every client that checks it into hold. Rollout: publish a set with `expires_at` only after every consumer runs a version that enforces it; an older version accepts the set but drops the field and checks no expiry. A `KeyStore` must persist the whole set including `expires_at`. Every rejection reason appears at least once.
 
 ### The vector keys
 

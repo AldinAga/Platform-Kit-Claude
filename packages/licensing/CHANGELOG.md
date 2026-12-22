@@ -9,6 +9,8 @@ Optional `expires_at` on a key set (`KeySet`, `KeySetPayload`, part of the signe
 - `checkLicense` treats `expired_keyset` like `unknown_key`: it fetches the key chain and retries once. The adapter holds with an alarm; no alarm when the key source itself failed (`detail: 'fetch_failed'`).
 - Recommended term for the publisher: about 400 days after `issued_at` (the owner rotates the signing key yearly or on suspicion, by hand), with an alarm 30 days before `expires_at` at the hub; a set that is not renewed in time puts every client on the new version into hold.
 - A set whose `expires_at` is not a UTC timestamp after `issued_at` is `bad_format` (and `signKeySet` throws).
+- Review follow-up: the key store contract says the whole `KeySet` incl. `expires_at` must be stored (the in-memory store is tested for it); `license-v1.json` (4 cases) and `license-check-v1.json` (5 cases) gain `expired_keyset` cases, a case may carry its own `trusted_keys`; the contract tests (`contract.ts`) check it for licence and check; two tests that did not prove what they claimed are fixed (signature before expiry; the `bad_format` half now signs over the bad value).
+- Rollout: publish a set with `expires_at` only after every consumer runs a version that enforces it. An older version accepts the set but drops the field and checks no expiry.
 - Vectors: `keyset-v1.json` gains cases with an optional `now` field (a runner that ignores `now` fails those cases, so runners must pass it as the third argument).
 
 ## 0.7.1

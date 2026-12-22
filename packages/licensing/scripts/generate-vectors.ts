@@ -28,6 +28,8 @@ export interface VectorCase {
   envelope: unknown;
   input: { installation_id: string; memory: VerifierMemory; now: string };
   expect: { state: LicenseState; reason?: InvalidReason };
+  /** When present, the trusted set for this case instead of the file's `trusted_keys`. */
+  trusted_keys?: KeySet;
 }
 
 export interface VectorFile {
@@ -104,7 +106,7 @@ export function buildVectors(): VectorFile {
     envelope: unknown,
     now: string,
     expected: VectorCase['expect'],
-    extra: { installation_id?: string; memory?: VerifierMemory } = {}
+    extra: { installation_id?: string; memory?: VerifierMemory; trusted_keys?: KeySet } = {}
   ): void => {
     cases.push({
       name,
@@ -115,6 +117,7 @@ export function buildVectors(): VectorFile {
         now,
       },
       expect: expected,
+      ...(extra.trusted_keys === undefined ? {} : { trusted_keys: extra.trusted_keys }),
     });
   };
 
@@ -225,6 +228,14 @@ export function buildVectors(): VectorFile {
     { state: 'INVALID', reason: 'clock_rollback' }
   );
 
+  // A trusted set with its own end (optional expires_at; see SPEC section 5): exclusive, checked before any key lookup.
+  const issue2 = (payload: Record<string, unknown>, s: Signer) => signPayload(payload, s);
+  const endingSet: KeySet = { issued_at: '2026-01-01T00:00:00Z', keys: [{ key_id: KEY_ID, public_key: publicKey, active_from: '2026-01-01T00:00:00Z', active_until: null }], expires_at: '2026-10-20T00:00:00Z' };
+  add('keyset_expires_at_last_instant_before', issue(), '2026-10-19T23:59:59.999Z', { state: 'VALID' }, { trusted_keys: endingSet });
+  add('expired_keyset_at_expires_at', issue(), '2026-10-20T00:00:00Z', { state: 'INVALID', reason: 'expired_keyset' }, { trusted_keys: endingSet });
+  add('expired_keyset_before_unknown_key', issue2({ ...BASE }, { ...signer, keyId: 'other-key' }), '2026-10-20T00:00:00Z', { state: 'INVALID', reason: 'expired_keyset' }, { trusted_keys: endingSet });
+  add('bad_format_before_expired_keyset', issue2({ ...BASE, type: 'keyset' }, signer), '2026-10-20T00:00:00Z', { state: 'INVALID', reason: 'bad_format' }, { trusted_keys: endingSet });
+
   // The file is a contract: a case whose recorded expectation disagrees with the
   // reference implementation would publish a lie, so refuse to generate it.
   const trusted: KeySet = {
@@ -242,7 +253,7 @@ export function buildVectors(): VectorFile {
     const r = evaluateLicense({
       envelope: c.envelope,
       installationId: c.input.installation_id,
-      keySet: trusted,
+      keySet: c.trusted_keys ?? trusted,
       memory: c.input.memory,
       now: new Date(c.input.now),
     });
@@ -370,6 +381,8 @@ export interface LicenseCheckVectorCase {
     skewMs?: number;
   };
   expect: LicenseCheckVectorExpect;
+  /** When present, the trusted set for this case instead of the file's `trusted_keys`. */
+  trusted_keys?: KeySet;
 }
 
 export interface LicenseCheckVectorFile {
@@ -417,7 +430,8 @@ export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
     now: string,
     expect: LicenseCheckVectorExpect,
     expected: Partial<LicenseCheckVectorCase['input']['expected']> = {},
-    skewMs?: number
+    skewMs?: number,
+    trustedKeys?: KeySet
   ): void => {
     cases.push({
       name,
@@ -428,6 +442,7 @@ export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
         ...(skewMs === undefined ? {} : { skewMs }),
       },
       expect,
+      ...(trustedKeys === undefined ? {} : { trusted_keys: trustedKeys }),
     });
   };
   const ok = { ok: true } as const;
@@ -506,11 +521,19 @@ export function buildLicenseCheckVectors(): LicenseCheckVectorFile {
   add('order_nonce_before_expiry', issue({ nonce: 'ZyXwVuTsRqPoNmLk9876' }), '2026-12-21T10:15:00.000Z', no('wrong_nonce'));
   add('order_bad_format_before_key', issue({ type: 'license' }, { ...signer, keyId: 'other-key' }), fresh, no('bad_format'));
 
+  // A trusted set with its own end (optional expires_at): exclusive, checked after bad_format and before any key lookup.
+  const ending: KeySet = { ...trusted, expires_at: '2026-12-21T10:02:00.000Z' };
+  add('keyset_expires_at_last_instant_before', issue(), '2026-12-21T10:01:59.999Z', ok, {}, undefined, ending);
+  add('expired_keyset_at_expires_at', issue(), '2026-12-21T10:02:00.000Z', no('expired_keyset'), {}, undefined, ending);
+  add('order_expired_keyset_before_unknown_key', issue({}, { ...signer, keyId: 'other-key' }), '2026-12-21T10:02:00.000Z', no('expired_keyset'), {}, undefined, ending);
+  add('order_expired_keyset_before_product', issue({ product: 'pos' }), '2026-12-21T10:02:00.000Z', no('expired_keyset'), {}, undefined, ending);
+  add('order_bad_format_before_expired_keyset', issue({ type: 'license' }), '2026-12-21T10:02:00.000Z', no('bad_format'), {}, undefined, ending);
+
   // Self-check against the reference implementation, as the other vector builders do.
   for (const c of cases) {
     const r = verifySignedLicenseCheck({
       signed: c.signed,
-      keySet: trusted,
+      keySet: c.trusted_keys ?? trusted,
       expected: c.input.expected,
       now: new Date(c.input.now),
       ...(c.input.skewMs === undefined ? {} : { skewMs: c.input.skewMs }),

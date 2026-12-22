@@ -16,7 +16,7 @@ describe('licence test vectors', () => {
     const r = evaluateLicense({
       envelope: c.envelope,
       installationId: c.input.installation_id,
-      keySet: file.trusted_keys,
+      keySet: c.trusted_keys ?? file.trusted_keys,
       memory: c.input.memory,
       now: new Date(c.input.now),
     });
@@ -31,6 +31,7 @@ describe('licence test vectors', () => {
       'bad_format',
       'bad_signature',
       'clock_rollback',
+      'expired_keyset',
       'stale_revision',
       'unknown_key',
       'wrong_installation',
@@ -62,6 +63,10 @@ describe('licence test vectors', () => {
       'impossible_calendar_date',
       'clock_rollback',
       'future_issued_at',
+      'keyset_expires_at_last_instant_before',
+      'expired_keyset_at_expires_at',
+      'expired_keyset_before_unknown_key',
+      'bad_format_before_expired_keyset',
     ]);
   });
 });
