@@ -80,6 +80,14 @@ upisuje samo `issued_at` i `keys` gubi istek posle prvog učitavanja.
   prihvati sa `acceptKeySet`, sačuvaj, pa ponovi proveru jednom. Nikad ne dodeljuj module na osnovu ovog odgovora. Ako
   ključeve nije moguće povući: `hold` (zadrži poslednje poznato stanje), sa alarmom kad izvor radi a noviji skup ne
   postoji. `checkLicense` i adapter to rade sami.
+- Potrošač koji nema 'hold' (POS gateway, offline kasa) ima dve poštene opcije kad je skup istekao a novi se ne može povući:
+  zaključati ili nastaviti na poslednjem stanju. POS gateway NAMERNO zaključava (fail closed): licenca se ne može
+  proveriti, pa ne dodeljuje module; alarm ide u log (najviše na 10 minuta), a izlaz je novi potpisani skup sa
+  `GET /v1/keys`. Cena je dostupnost: kasa stoji dok veza ne stigne. Ako proizvod to ne sme, mora sam da ima 'hold' sa
+  alarmom, a ne da tiho prihvati istekao skup. Nikad ne tretiraj istek kao 'licenca važi'.
+- Izdavalac (Centralni Admin) ne sme da uvede `expires_at` na skup bez automatske obnove ili upozorenja 30 dana ranije.
+  Skup bez nasleđenika ostavlja svaku offline kasu zaključanom čim istekne, a potrošač to ne može da popravi sam.
+  Pre prvog skupa sa istekom: obnova radi, alarm 30 dana ranije stiže ljudima, i svi potrošači su na 0.8.0 ili novijem.
 - `acceptKeySet(signed, trusted, now?)`: sa `now` odbija skup čiji je `expires_at` prošao (`expired_keyset`), bez `now` ne
   proverava istek. Istek POVERENOG skupa se ne gleda, pa istekao skup i dalje može da prihvati naslednika.
 - `walkKeyChain` ne prosleđuje `now`: staro-ka-novo hoda lanac u kome srednji skup može biti istekao a poslednji važeći.
