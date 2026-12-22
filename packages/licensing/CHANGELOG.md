@@ -1,11 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.9.2 (proposal, not tagged or published)
 
-- Contract, clock block: new `restart` option (required with `evaluate`, with `reset`): called after every evaluation, so a product that keeps the memory only in RAM fails. New case: after a clock set far ahead and put right, the product is locked (`clock_rollback`) and a newer signed licence recovers it; a store that merges the memory by the larger value fails exactly this case. `it` may return a Promise and `reset`/`restart`/`evaluate` may be async.
+Contract and guide only; the verifier itself is unchanged except one guard in `acceptTrustedTime`. A product on 0.9.1 that does not run the new contract block loses nothing; it just cannot prove the clock protection with one test.
 
-- `runLicenseContract(t, { evaluate, reset })`: a "local clock contract" block of 4 cases (an expired licence does not come back after the clock is set back; grace does not come back; a small rollback does not reopen grace). With `evaluate` wired to the product's real licence path it fails a product that does not persist the verifier memory, or persists only the three old fields. Without options it checks the library with its own in-memory store. Not vectors: the cases need a store between evaluations, so a JSON file cannot carry them.
-- `acceptTrustedTime` refuses (returns the memory unchanged) a time older than `memory.maxIssuedAt`: it cannot be the real time, the newest licence was signed after it.
+- `runLicenseContract(t, { evaluate, reset, restart })`: new "local clock contract" block of 4 cases. (1) An expired licence does not come back when the clock is set back into its valid period. (2) Grace does not come back after expiry. (3) A rollback by less than the tolerance does not reopen grace. (4) After a clock set far ahead and put right the product is locked (`clock_rollback`) and a newer signed licence recovers it. Without options it checks the library with its own in-memory store. With them it drives the product's real path and fails a product that does not persist the memory `evaluateLicense` returns, keeps it only in RAM, stores only the three old fields, or merges it by the larger value (case 4 fails exactly for that).
+- `it` of the test API may return a Promise; `evaluate`, `reset` and `restart` may be async. `evaluate` requires both `reset` and `restart` (it throws otherwise). `restart` is called after every evaluation.
+- `acceptTrustedTime` returns the memory unchanged for a time older than `memory.maxIssuedAt` (it cannot be the real time); an equal time is accepted.
+- `CONSUMER-GUIDE.md` ships in the tarball (memory storage and merge, recovery against the hub's hourly re-sign, `expired_keyset`, contract wiring, what not to do).
+
+Neither the POS gateway nor the hotel hub runs `runLicenseContract` today (checked in both repos), so wiring it is new work in each. What to change, exactly:
+
+1. Vendor 0.9.2 (tarball plus the `releases.json` sha512, `KIT_SHA` of the release) and keep their other 0.9.1 changes (memory persisted after every evaluation with `highestNow`, atomic `memoryStore.update`).
+2. Add one contract test file and call `runLicenseContract({ describe, it }, { evaluate, reset, restart })`:
+   - `evaluate({ envelope, installationId, keySet, now })`: the product's own path from stored record to result. It must load the memory from the product's durable store, call `evaluateLicense`, store the memory it returns (when not `INVALID`) through the same save the request path uses, and return the evaluation. It must not call `evaluateLicense` with a hand-made memory.
+   - `reset()`: empties the stored verifier memory and the stored licence for the contract's installation.
+   - `restart()`: drops every RAM copy (cached memory object, singleton service state) so the next `evaluate` reads from the store.
+3. POS gateway (`apps/site-gateway/src/licensing/`): `licence-store.ts` `mergeMemory` (lines 90-96) must carry `highestNow` with the rule in the guide (the copy with the newer `maxIssuedAt` owns it), `saveMemory` must not drop it, and `evaluate` in the test goes through `LicenceManager` (`runEvaluation`, which saves memory after every non-`INVALID` evaluation) over an in-memory SQLite, with `reset` clearing the memory row and `restart` building a new `LicenceStore`/`LicenceManager` on the same database. Case 4 fails while `saveMemory` merges by the larger `highestNow`.
+4. Hotel hub (`apps/hotel-api/src/licensing/licence.service.ts`): evaluation must write the returned memory (it currently does not write on evaluate; only `lastServerTime` is saved at `:364-375`) through `store.saveMemory`, with the same ownership rule for `highestNow`; `evaluate` in the test is the service's evaluate method over the test database, `reset` truncates the licence record, `restart` constructs a new service instance with the same store.
+5. Expect the first run to fail until 3 and 4 are done; that is the point of the contract. Do not make it pass by editing the contract options (a `restart` that does nothing, a `reset` that skips the memory).
 
 ## 0.9.1
 

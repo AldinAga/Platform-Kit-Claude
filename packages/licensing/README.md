@@ -32,7 +32,7 @@ import { runLicenseContract } from '@platform/licensing/contract';
 runLicenseContract({ describe, it });
 ```
 
-Blok "local clock contract" (4 slučaja, od sledeće verzije) proverava zaštitu od vraćanja sata. Bez opcija
+Blok "local clock contract" (4 slučaja, od 0.9.2) proverava zaštitu od vraćanja sata. Bez opcija
 proverava samo biblioteku. Proizvod ga vezuje za svoj stvarni put licence, pa pada ako ne čuva memoriju koju
 `evaluateLicense` vrati (ni samo tri polja bez `highestNow`):
 
