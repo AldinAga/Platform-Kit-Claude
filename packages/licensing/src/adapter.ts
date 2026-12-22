@@ -156,13 +156,13 @@ function timerMs(value: unknown, fallback: number): number {
 
 const memoryChains = new WeakMap<object, Promise<unknown>>();
 const memoryPending = new WeakMap<object, number>();
-/** Updates waiting behind a stuck one are dropped past this (they only lower a watermark to a later answer's time). */
+/** Updates in the queue per store, the running one included (1 running + 7 waiting); past this they are dropped (they only lower a watermark to a later answer's time). */
 export const MAX_PENDING_MEMORY_UPDATES = 8;
 
 /**
  * Memory updates of one store run one after another; each one's timeout starts when IT starts, not when it was queued.
  * A timed-out update is not cancelled (it may still finish later, overlapping the next one), and with `timeoutMs`
- * `undefined` a stuck update blocks the queue for good: at most MAX_PENDING_MEMORY_UPDATES wait, the rest are rejected.
+ * `undefined` a stuck update blocks the queue for good: at most MAX_PENDING_MEMORY_UPDATES are queued (running one included), the rest are rejected.
  */
 function queueMemoryUpdate(store: NonNullable<LicenceCheckerOptions['memoryStore']>, fn: (m: VerifierMemory) => VerifierMemory, timeoutMs: number | undefined): Promise<void> {
   const pending = memoryPending.get(store) ?? 0;
