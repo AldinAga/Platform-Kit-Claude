@@ -27,6 +27,16 @@ test('only package.json differs: info', () => {
   const f = compare(pk(dist, ['package/package.json', '{}']), pk(dist, ['package/package.json', '{"scripts":{}}']));
   assert.deepEqual(f.map((x) => x.kind), ['info']);
 });
+test('README only in the kit tarball (or different): info, not mismatch', () => {
+  const f = compare(pk(dist, ['package/README.md', '# new'], ['package/package.json', '{}']), pk(dist, ['package/package.json', '{}']));
+  assert.deepEqual(f.map((x) => x.kind), ['info']);
+  const g = compare(pk(dist, ['package/README.md', '# a']), pk(dist, ['package/README.md', '# b']));
+  assert.deepEqual(g.map((x) => x.kind), ['info']);
+});
+test('a README does not hide a code difference', () => {
+  const f = compare(pk(dist, ['package/README.md', '# new']), pk(['package/dist/index.js', 'other']));
+  assert.deepEqual(f.map((x) => x.kind), ['mismatch']);
+});
 test('dist differs: mismatch', () => {
   const f = compare(pk(dist, ['package/package.json', '{}']), pk(['package/dist/index.js', 'other'], ['package/package.json', '{}']));
   assert.deepEqual(f.map((x) => x.kind), ['mismatch']);
