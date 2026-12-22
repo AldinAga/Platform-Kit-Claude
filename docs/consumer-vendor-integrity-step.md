@@ -5,12 +5,12 @@ Proposal, to be added by the owner of each product repo (POS, Admin Panel, Hotel
 kit released (`releases.json`). It needs no install and no secret, and it is pinned to one commit of the kit, so it
 does not move when the kit's master does.
 
-`KIT_SHA` below is the kit commit whose `releases.json` lists licensing 0.7.1, money 0.3.0, fiscal-rs 0.1.2, onboarding 0.1.0, legal-ids-rs 0.1.0 and format-rs 0.1.0. A repo that vendors a newer version bumps `KIT_SHA` to a later kit commit in the same PR.
+`KIT_SHA` below is the kit commit whose `releases.json` lists licensing 0.8.0, money 0.3.0, fiscal-rs 0.1.2, onboarding 0.1.0, legal-ids-rs 0.1.0 and format-rs 0.1.0. A repo that vendors a newer version bumps `KIT_SHA` to a later kit commit in the same PR.
 
 ```yaml
       - name: Vendor integrity (vendored platform-* tarballs match the kit release)
         env:
-          KIT_SHA: f6ceb79b6e71f886d6cde608e7386ea239c2ff36   # kit commit: releases.json lists licensing 0.7.1, money 0.3.0, fiscal-rs 0.1.2, onboarding 0.1.0, legal-ids-rs 0.1.0, format-rs 0.1.0
+          KIT_SHA: 09e9b03c64a812ef2ccf9f97eb3a138a80ee5a2c   # kit commit: releases.json lists licensing 0.8.0, money 0.3.0, fiscal-rs 0.1.2, onboarding 0.1.0, legal-ids-rs 0.1.0, format-rs 0.1.0
         run: |
           set -euo pipefail
           curl -fsSL "https://raw.githubusercontent.com/AldinAga/Platform-Kit-Claude/${KIT_SHA}/tools/check-vendored-licensing.mjs" -o "$RUNNER_TEMP/check-vendored-licensing.mjs"
