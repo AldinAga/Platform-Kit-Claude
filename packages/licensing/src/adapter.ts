@@ -131,6 +131,9 @@ export function classifyResponse(res: TransportResponse, now?: Date): unknown {
  * return `false` when it does not (another process won). A store shared by processes or wrappers MUST do the
  * comparison for real; a single-process store may return `true` after a plain write (calls on one store object are
  * serialised by saveKeySet).
+ *
+ * The stored set is the WHOLE `KeySet`, including the optional `expires_at`: a store that keeps only
+ * `issued_at` and `keys` loses the expiry on the next `load`, and the trusted set then never expires.
  */
 export interface KeyStore {
   load(): KeySet | Promise<KeySet>;

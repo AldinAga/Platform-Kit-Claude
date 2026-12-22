@@ -412,6 +412,13 @@ describe('compare-and-save, exhaustively', () => {
     expect(await store.load()).toBe(B);
   });
 
+  it('the in-memory store keeps expires_at of a saved set across load', async () => {
+    const store = createMemoryKeyStore(root);
+    const withEnd: KeySet = { ...B, expires_at: '2027-06-01T00:00:00Z' };
+    expect(store.save(withEnd, root.issued_at)).toBe(true);
+    expect((await store.load()).expires_at).toBe('2027-06-01T00:00:00Z');
+  });
+
   it('check() reports save_lost_race instead of staying silent', async () => {
     const keyStore: KeyStore = { load: () => root, save: () => false };
     const c = centre2();

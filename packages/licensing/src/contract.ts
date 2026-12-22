@@ -108,6 +108,13 @@ export function runLicenseContract(t?: LicenseContractTestApi): void {
       assert.deepEqual(r.payload.limits, { users: 5, rooms: null });
     });
 
+    it('a trusted set past its optional expires_at refuses a licence (expired_keyset); a set without one is unaffected', () => {
+      const ending: KeySet = { ...pinned, expires_at: '2026-03-20T00:00:00Z' };
+      assert.equal(evalAt(baseLicense, ending, '2026-03-19T23:59:59Z').state, 'VALID');
+      assert.deepEqual(evalAt(baseLicense, ending, '2026-03-20T00:00:00Z'), { state: 'INVALID', reason: 'expired_keyset' });
+      assert.equal(evalAt(baseLicense, pinned, '2026-03-10T08:00:00Z').state, 'VALID');
+    });
+
     it('rejects a licence whose payload was changed after signing', () => {
       const forged = { ...baseLicense, payload: { ...baseLicense.payload, modules: ['core', 'reports', 'admin'] } };
       assert.deepEqual(evalAt(forged, pinned, '2026-03-10T08:00:00Z'), { state: 'INVALID', reason: 'bad_signature' });
@@ -291,6 +298,13 @@ export function runLicenseContract(t?: LicenseContractTestApi): void {
       const r = verifyAt(good, pinned, T);
       assert.ok(r.ok);
       assert.deepEqual(r.payload, check());
+    });
+
+    it('a trusted set past its optional expires_at refuses the answer (expired_keyset), at the instant and not before', () => {
+      const ending: KeySet = { ...pinned, expires_at: '2026-03-10T08:02:00.000Z' };
+      assert.ok(verifyAt(good, ending, '2026-03-10T08:01:59.999Z').ok);
+      assert.deepEqual(verifyAt(good, ending, '2026-03-10T08:02:00.000Z'), { ok: false, reason: 'expired_keyset' });
+      assert.ok(verifyAt(good, pinned, '2026-03-10T08:02:00.000Z').ok);
     });
 
     it('fails closed when `signed` is missing: no fallback to unsigned fields', () => {

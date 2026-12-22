@@ -15,7 +15,7 @@ describe('licence-check test vectors', () => {
   it.each(file.cases)('$name', (c) => {
     const r = verifySignedLicenseCheck({
       signed: c.signed,
-      keySet: file.trusted_keys,
+      keySet: c.trusted_keys ?? file.trusted_keys,
       expected: c.input.expected,
       now: new Date(c.input.now),
       ...(c.input.skewMs === undefined ? {} : { skewMs: c.input.skewMs }),
@@ -32,6 +32,7 @@ describe('licence-check test vectors', () => {
       'bad_format',
       'bad_signature',
       'expired',
+      'expired_keyset',
       'missing_signed',
       'not_yet_valid',
       'ok',

@@ -2391,6 +2391,310 @@
         "ok": false,
         "reason": "bad_format"
       }
+    },
+    {
+      "name": "keyset_expires_at_last_instant_before",
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "license_check",
+          "product": "hotel",
+          "client_id": "c-1",
+          "installation_id": null,
+          "nonce": "AbCdEfGhIjKlMnOp0123",
+          "result": "active",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core",
+            "pos"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "current_period_end": "2026-12-31T00:00:00.000Z",
+          "grace_until": "2027-01-07T00:00:00.000Z",
+          "error_code": null,
+          "issued_at": "2026-12-21T10:00:00.000Z",
+          "expires_at": "2026-12-21T10:10:00.000Z"
+        },
+        "signature": "j9Kt8KubI_icDyRtMegKf-ENItgCDhqPbt2eUNtYtYWzz-RCdl5loPtGkJARCXLFC744lWXyUkVblH3MWG-5Aw"
+      },
+      "input": {
+        "expected": {
+          "product": "hotel",
+          "clientId": "c-1",
+          "installationId": null,
+          "nonce": "AbCdEfGhIjKlMnOp0123"
+        },
+        "now": "2026-12-21T10:01:59.999Z"
+      },
+      "expect": {
+        "ok": true
+      },
+      "trusted_keys": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          },
+          {
+            "key_id": "test-vector-key-2",
+            "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": "2026-12-21T09:00:00Z"
+          }
+        ],
+        "expires_at": "2026-12-21T10:02:00.000Z"
+      }
+    },
+    {
+      "name": "expired_keyset_at_expires_at",
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "license_check",
+          "product": "hotel",
+          "client_id": "c-1",
+          "installation_id": null,
+          "nonce": "AbCdEfGhIjKlMnOp0123",
+          "result": "active",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core",
+            "pos"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "current_period_end": "2026-12-31T00:00:00.000Z",
+          "grace_until": "2027-01-07T00:00:00.000Z",
+          "error_code": null,
+          "issued_at": "2026-12-21T10:00:00.000Z",
+          "expires_at": "2026-12-21T10:10:00.000Z"
+        },
+        "signature": "j9Kt8KubI_icDyRtMegKf-ENItgCDhqPbt2eUNtYtYWzz-RCdl5loPtGkJARCXLFC744lWXyUkVblH3MWG-5Aw"
+      },
+      "input": {
+        "expected": {
+          "product": "hotel",
+          "clientId": "c-1",
+          "installationId": null,
+          "nonce": "AbCdEfGhIjKlMnOp0123"
+        },
+        "now": "2026-12-21T10:02:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "expired_keyset"
+      },
+      "trusted_keys": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          },
+          {
+            "key_id": "test-vector-key-2",
+            "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": "2026-12-21T09:00:00Z"
+          }
+        ],
+        "expires_at": "2026-12-21T10:02:00.000Z"
+      }
+    },
+    {
+      "name": "order_expired_keyset_before_unknown_key",
+      "signed": {
+        "format": 1,
+        "key_id": "other-key",
+        "payload": {
+          "type": "license_check",
+          "product": "hotel",
+          "client_id": "c-1",
+          "installation_id": null,
+          "nonce": "AbCdEfGhIjKlMnOp0123",
+          "result": "active",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core",
+            "pos"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "current_period_end": "2026-12-31T00:00:00.000Z",
+          "grace_until": "2027-01-07T00:00:00.000Z",
+          "error_code": null,
+          "issued_at": "2026-12-21T10:00:00.000Z",
+          "expires_at": "2026-12-21T10:10:00.000Z"
+        },
+        "signature": "j9Kt8KubI_icDyRtMegKf-ENItgCDhqPbt2eUNtYtYWzz-RCdl5loPtGkJARCXLFC744lWXyUkVblH3MWG-5Aw"
+      },
+      "input": {
+        "expected": {
+          "product": "hotel",
+          "clientId": "c-1",
+          "installationId": null,
+          "nonce": "AbCdEfGhIjKlMnOp0123"
+        },
+        "now": "2026-12-21T10:02:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "expired_keyset"
+      },
+      "trusted_keys": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          },
+          {
+            "key_id": "test-vector-key-2",
+            "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": "2026-12-21T09:00:00Z"
+          }
+        ],
+        "expires_at": "2026-12-21T10:02:00.000Z"
+      }
+    },
+    {
+      "name": "order_expired_keyset_before_product",
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "license_check",
+          "product": "pos",
+          "client_id": "c-1",
+          "installation_id": null,
+          "nonce": "AbCdEfGhIjKlMnOp0123",
+          "result": "active",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core",
+            "pos"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "current_period_end": "2026-12-31T00:00:00.000Z",
+          "grace_until": "2027-01-07T00:00:00.000Z",
+          "error_code": null,
+          "issued_at": "2026-12-21T10:00:00.000Z",
+          "expires_at": "2026-12-21T10:10:00.000Z"
+        },
+        "signature": "oZ_CSoPx2qC2h_qMCttL2V8haO197QQNKPbITab-ObmpLhwS8cWKVB2FsmjTNxT4Sc8osI216TlcSqq5IYfQCQ"
+      },
+      "input": {
+        "expected": {
+          "product": "hotel",
+          "clientId": "c-1",
+          "installationId": null,
+          "nonce": "AbCdEfGhIjKlMnOp0123"
+        },
+        "now": "2026-12-21T10:02:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "expired_keyset"
+      },
+      "trusted_keys": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          },
+          {
+            "key_id": "test-vector-key-2",
+            "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": "2026-12-21T09:00:00Z"
+          }
+        ],
+        "expires_at": "2026-12-21T10:02:00.000Z"
+      }
+    },
+    {
+      "name": "order_bad_format_before_expired_keyset",
+      "signed": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "license",
+          "product": "hotel",
+          "client_id": "c-1",
+          "installation_id": null,
+          "nonce": "AbCdEfGhIjKlMnOp0123",
+          "result": "active",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core",
+            "pos"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "current_period_end": "2026-12-31T00:00:00.000Z",
+          "grace_until": "2027-01-07T00:00:00.000Z",
+          "error_code": null,
+          "issued_at": "2026-12-21T10:00:00.000Z",
+          "expires_at": "2026-12-21T10:10:00.000Z"
+        },
+        "signature": "QMgQLezqMNRjBv0gs0-l0ExmN3rYGmIWjXje6BSYqfPYhOVGBSrPLuspl367lVbg9fpettfm_BJC0y4d_uxRCg"
+      },
+      "input": {
+        "expected": {
+          "product": "hotel",
+          "clientId": "c-1",
+          "installationId": null,
+          "nonce": "AbCdEfGhIjKlMnOp0123"
+        },
+        "now": "2026-12-21T10:02:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "reason": "bad_format"
+      },
+      "trusted_keys": {
+        "issued_at": "2026-01-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": null
+          },
+          {
+            "key_id": "test-vector-key-2",
+            "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": "2026-12-21T09:00:00Z"
+          }
+        ],
+        "expires_at": "2026-12-21T10:02:00.000Z"
+      }
     }
   ]
 }

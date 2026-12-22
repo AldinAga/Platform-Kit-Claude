@@ -15,6 +15,7 @@ import {
 } from './index.js';
 import { decide } from './adapter.js';
 import { keySetExpired } from './keyset.js';
+import { signPayload } from './signing.js';
 
 const NONCE = 'AbCdEfGhIjKlMnOp0123';
 const k = generateSigningKeyPair();
@@ -45,8 +46,11 @@ describe('keyset expires_at: acceptKeySet', () => {
   });
   it('the signature is checked before the expiry (a forged set is bad_signature, not expired)', () => {
     const s = set('2026-02-01T00:00:00Z', '2026-03-01T00:00:00Z');
-    const forged = { ...s, payload: { ...s.payload, expires_at: '2027-03-01T00:00:00Z' } };
-    expect(acceptKeySet(forged, root, at('2026-06-01T00:00:00Z'))).toEqual({ ok: false, reason: 'bad_signature' });
+    // Forged to an earlier end than the signed one: with the clock past the forged value, a check that read
+    // the expiry first would answer expired_keyset.
+    const forged = { ...s, payload: { ...s.payload, expires_at: '2026-02-15T00:00:00Z' } };
+    expect(acceptKeySet(forged, root, at('2027-06-01T00:00:00Z'))).toEqual({ ok: false, reason: 'bad_signature' });
+    expect(acceptKeySet(s, root, at('2027-06-01T00:00:00Z'))).toEqual({ ok: false, reason: 'expired_keyset' });
   });
   it('an expired TRUSTED set can still accept its successor', () => {
     const trusted: KeySet = { ...root, expires_at: '2026-01-15T00:00:00Z' };
@@ -59,9 +63,10 @@ describe('keyset expires_at: acceptKeySet', () => {
     for (const bad of ['2026-02-01T00:00:00Z', '2026-01-01T00:00:00Z', 'garbage', '2026-03-01']) {
       expect(() => set('2026-02-01T00:00:00Z', bad)).toThrow(TypeError);
     }
-    const s = set('2026-02-01T00:00:00Z', '2026-03-01T00:00:00Z');
-    for (const bad of [null, 5, '', '2026-02-01T00:00:00Z']) {
-      expect(acceptKeySet({ ...s, payload: { ...s.payload, expires_at: bad } }, root)).toMatchObject({ ok: false });
+    // Correctly signed over the bad value, so the refusal can only come from the format check.
+    for (const bad of [null, 5, '', '2026-02-01T00:00:00Z', '2026-01-31T00:00:00Z', 'garbage']) {
+      const payload = { type: 'keyset', issued_at: '2026-02-01T00:00:00Z', keys: [key], expires_at: bad };
+      expect(acceptKeySet(signPayload(payload, signer), root)).toEqual({ ok: false, reason: 'bad_format' });
     }
   });
 });
