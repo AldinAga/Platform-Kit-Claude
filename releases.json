@@ -21,5 +21,8 @@
   },
   "platform-legal-ids-rs": {
     "0.1.0": "sha512-A9IpRCAeuabiQKhe9U4wdhEpYuYfse8n4LE3epDOUhf6CRnN7wJQ7oKXrJJ76Hc8hsgHp3iT2VcpSLp3/r8K4w=="
+  },
+  "platform-format-rs": {
+    "0.1.0": "sha512-8usdqtqJBkQdPqe0IB842aQjIEX2ZkHVD0AkRvNAP4dby883uKCJtbk0WmQLvwNA5KdtoTgcDBqZdamcEiKVDg=="
   }
 }
