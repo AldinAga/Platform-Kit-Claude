@@ -20,7 +20,7 @@ packages:
 
 | Package | Version | Entry points | Contract doc |
 | --- | --- | --- | --- |
-| `@platform/licensing` | 0.6.1 | `.` | `packages/licensing/SPEC.md` |
+| `@platform/licensing` | 0.7.0 | `.`, `./contract`, `./adapter` | `packages/licensing/SPEC.md` |
 | `@platform/money` | 0.2.1 | `.` | none |
 | `@platform/onboarding` | 0.1.0 | `.`, `./pairing`, `./pairing/node`, `./pairing/conformance`, `./steps`, `./steps/conformance` | `packages/onboarding/SPEC.md` |
 | `@platform/fiscal-rs` | 0.1.2 | `.`, `./pfr`, `./mock`, `./vectors/pfr-v1.json` | `packages/fiscal-rs/SPEC.md` |

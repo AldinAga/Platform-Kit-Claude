@@ -124,3 +124,23 @@ ni da licenca važi ni da ne važi: zadržati poslednje poznato stanje. `request
 prazan `product`) baca `TypeError` pre zahteva. Lanac ključeva ide samo napred kroz `acceptKeySet`, pa `fetchKeys` ne može da zameni koren.
 `out.keySet` sačuvati samo ako mu je `issued_at` noviji od sačuvanog (konkurentni pozivi).
 Testovi simuliraju Centralni admin po `docs/contracts/signed-license-check.md` (ne žive snimke odgovora).
+
+## Adapter (od 0.7.0)
+
+`@platform/licensing/adapter` spaja proveru, lanac ključeva i čuvanje u jednu celinu; proizvod daje samo `transport`
+(jedan HTTP zahtev, vraća `{ status, text, retryAfter }`) i `KeyStore` (`load`/`save`).
+
+```ts
+const checker = createLicenceChecker({ transport, keyStore, product: 'hotel', clientId });
+try {
+  const { decision } = await checker.check();   // { action: 'grant' | 'close' | 'hold', alarm }
+} catch (e) {
+  const decision = checker.decideError(e);      // uvek 'hold' (+ decision.cause); alarm za LicenceRefusal i posle 3 uzastopna ispada; slobodni decideError nema brojač
+}
+```
+
+`close` samo za proveren odgovor da licenca nije aktivna; ispad i odgovor kome se ne veruje samo zadržavaju stanje.
+Store koji pukne ili visi (storeTimeoutMs, 15 s) daje `LicenceUnavailable` (hold). Najgore vreme do odluke je 3 pokušaja × 2 operacije × timeout. Deljeni store mora imati compare-and-save u `save`. Retry-After 0 ili prošli datum daje `null` (proizvod koristi svoj podrazumevani razmak).
+
+Šta `close` znači (odmah ili posle grace perioda) ostaje stvar proizvoda. Ugovor: `docs/plans/2026-12-22-licence-adapter-spec.md`.
+

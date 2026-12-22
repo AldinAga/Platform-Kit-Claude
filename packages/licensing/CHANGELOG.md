@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+New entry point `@platform/licensing/adapter` (additive; the main entry is unchanged). Spec: `docs/plans/2026-12-22-licence-adapter-spec.md`.
+
+- `classifyResponse`: 2xx gives the parsed JSON; 401/403 and other 4xx throw `LicenceRefusal` (status, code), 429 `LicenceBackoff` (`retryAfterMs`), 5xx, redirects and unreadable bodies `LicenceUnavailable`.
+- `KeyStore` (`save(next, expectedIssuedAt)` is a compare-and-save that returns `false` on a lost race) and `saveIfNewer` (saves only a strictly newer key set; calls on one store run in order, a lost race reloads, so a revoked key cannot be trusted again by an out-of-order save), `createMemoryKeyStore`.
+- `parseRetryAfter` accepts whole seconds or an HTTP date only and caps both at 24 h. Errors carry a `licenceError` brand, so `decideError` works across two copies of the package; a raw error thrown by the transport becomes `LicenceUnavailable`; a failed key fetch keeps its class (401/403 alarm, 429 with `retryAfterMs`). `check()` returns `saveError` instead of losing the decision when the store fails; `decide` holds with an alarm on an unknown state; `grace_until` stays in `outcome.payload`, not in the decision.
+- `decide(outcome)`: grant for `active`, close ONLY for a verified `inactive`, hold for `outage` and `rejected` (alarm for every rejection except `unknown_key` with `detail: fetch_failed`). `decideError(error)`: always hold; alarm only for a refusal.
+- Third review round: a key store that fails or hangs on load is `LicenceUnavailable` (hold, cause kept); a timed-out save keeps its place in the chain until the store call really ends (no late rollback on a store without CAS); a 200 with an unknown shape from /v1/keys and a signed `result: error` count as outages (alarm after N); timers are validated (integer 1..2^31-1, else default); Retry-After 0 or a past date gives `null`; worst case to a decision is 3 attempts x 2 operations x timeout.
+- Second review round: `saveKeySet` (status `saved`, `not_newer`, `lost_race`; a lost race reloads, 3 attempts, then `check()` returns `saveError` with code `save_lost_race`; `timeoutMs` bounds each store call); a shared store MUST implement compare-and-save. Waits are clamped to [0, 24 h] in the parser, in `LicenceBackoff` and in `decideError` (a forged branded error cannot widen it). `decision.cause` carries the underlying error of an outage; `checker.decideError` raises the alarm on the 3rd consecutive outage (`alarmAfterUnavailable`). `storeTimeoutMs` (15 s) on the checker.
+- `createLicenceChecker({ transport, keyStore, product, clientId, installationId?, now?, skewMs? })`: `check()` wires `checkLicense`, the key chain and the store, and returns `{ outcome, decision }`; transport errors propagate to `decideError`.
+
 ## 0.6.1
 
 - `checkLicense`: a `rejected` outcome for `unknown_key` carries `detail`: `fetch_failed` (the key source could not be read: an outage, hold state) or `unknown_key` (still unknown after the keys were read, or no `fetchKeys`: an alarm). Nothing else changed.
