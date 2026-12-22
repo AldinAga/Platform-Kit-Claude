@@ -253,12 +253,13 @@ licence span `maxLicenseSpanMs` (default **7776000000 ms**, 90 days: the platfor
 term of 30 days plus 7 days of grace, with room for longer per-product leases; a
 product whose lease is longer passes a larger value).
 
-Verifier memory is `{ highestRevision, maxIssuedAt, lastServerTime }`, initially
-`{ 0, null, null }`. `maxIssuedAt` and `lastServerTime` are timestamps or `null`.
+Verifier memory is `{ highestRevision, maxIssuedAt, lastServerTime, highestNow? }`, initially
+`{ 0, null, null }`. `maxIssuedAt`, `lastServerTime` and `highestNow` (the local clock watermark, optional: memory
+from an older version has none, read as `null`) are timestamps or `null`.
 
 **Caller errors, not licence states.** `now` must be a valid time; `highestRevision`
 and `maxLicenseSpanMs` must be non-negative safe integers; a non-null `maxIssuedAt`
-or `lastServerTime` must be a parsable timestamp. Otherwise the reference implementation throws
+`lastServerTime` or `highestNow` must be a parsable timestamp. Otherwise the reference implementation throws
 (`TypeError`). Memory is written only by the library, so a bad value means the
 caller's storage is corrupt, and silently ignoring it would switch the rollback
 guard off. These checks happen before the rules below and do not produce a state.
@@ -274,7 +275,7 @@ guard off. These checks happen before the rules below and do not produce a state
 | 4   | `payload.installation_id != installationId`                                                                  | `INVALID` / `wrong_installation` |
 | 5   | `payload.revision < memory.highestRevision` (equal is allowed)                                               | `INVALID` / `stale_revision` |
 | 6   | `valid_until` or `grace_until` is unparsable, `grace_until < valid_until`, or `grace_until - issued_at > maxLicenseSpanMs` | `INVALID` / `bad_dates`     |
-| 7   | `now < max(issued_at, memory.maxIssuedAt, memory.lastServerTime) - tolerance` (a `null` is ignored)          | `INVALID` / `clock_rollback` |
+| 7   | `now < max(issued_at, memory.maxIssuedAt, memory.lastServerTime, W) - tolerance` (a `null` is ignored); `W` is `memory.highestNow`, or none when `issued_at > memory.maxIssuedAt` (a newer licence ends the watermark) | `INVALID` / `clock_rollback` |
 | 8   | State, see below                                                                                             | `VALID`, `GRACE` or `EXPIRED` |
 
 Rule 6 is written so that an unparsable date can only end in `bad_dates`, never in
@@ -283,11 +284,11 @@ after grace_until" fails and the licence is rejected. The span check is written 
 same way (`grace_until - issued_at <= maxLicenseSpanMs` must hold), and exactly
 `maxLicenseSpanMs` is allowed.
 
-**Rule 8, the state:**
+**Rule 8, the state.** `t = max(now, W)`: a clock set back by less than the tolerance cannot improve the state.
 
 1. `subscription_status` is `suspended` or `cancelled` -> `EXPIRED`, whatever the dates.
-2. `now <= valid_until` -> `VALID` (the boundary instant is still `VALID`).
-3. `now <= grace_until` -> `GRACE` (the boundary instant is still `GRACE`).
+2. `t <= valid_until` -> `VALID` (the boundary instant is still `VALID`).
+3. `t <= grace_until` -> `GRACE` (the boundary instant is still `GRACE`).
 4. Otherwise -> `EXPIRED`. One millisecond after `grace_until` is `EXPIRED`.
 
 `past_due` and `trial` are ordinary and follow the dates.
@@ -300,6 +301,13 @@ new memory for the caller to persist:
   (`payload.issued_at` on a tie or when memory has none)
 - `lastServerTime` unchanged. The transport fills it from the server's response
   time; this library only reads it.
+- `highestNow`: with `candidate = min(now, grace_until + 1 ms)`, and `base` the watermark `W` of rule 7 (none counts as
+  minus infinity), the new value is `candidate` when `candidate > base` and (`base` is none, or `candidate` is the cap, or
+  `candidate - base >= 3 600 000 ms`); otherwise the stored value is kept. It never falls except on a newer licence
+  (rule 7). The cap makes an expired licence stay `EXPIRED`; the step makes a store write about once an hour.
+  `acceptTrustedTime(memory, time)` lowers it to `time` when it is higher: the caller passes only the `issued_at` of a
+  signed licence-check answer that was accepted (nonce-bound), never the local clock. Consumers MUST persist the
+  memory returned by every evaluation, including `highestNow`; without that there is no protection.
 
 An `INVALID` result returns no memory and the caller keeps what it had.
 

@@ -24,7 +24,7 @@ export type {
   KeySetAcceptance,
   KeySetRejection,
 } from './keyset.js';
-export { evaluateLicense, EMPTY_MEMORY } from './evaluate.js';
+export { evaluateLicense, acceptTrustedTime, EMPTY_MEMORY, WATERMARK_STEP_MS } from './evaluate.js';
 export type {
   LicenseState,
   InvalidReason,
