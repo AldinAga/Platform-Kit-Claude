@@ -18,11 +18,20 @@ export class LicenceRefusal extends Error {
   }
 }
 
-/** 429: try again later. `retryAfterMs` is null when the parent did not say. */
+const MAX_RETRY_AFTER_MS = 86_400_000;
+
+/** A wait in milliseconds from anything: a finite number clamped to [0, 24 h], otherwise null. */
+function clampWait(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(Math.max(value, 0), MAX_RETRY_AFTER_MS) : null;
+}
+
+/** 429: try again later. `retryAfterMs` is null when the parent did not say, else within [0, 24 h]. */
 export class LicenceBackoff extends Error {
   readonly licenceError = 'backoff' as const;
-  constructor(readonly retryAfterMs: number | null) {
+  readonly retryAfterMs: number | null;
+  constructor(retryAfterMs: number | null) {
     super('licence server asked to back off');
+    this.retryAfterMs = clampWait(retryAfterMs);
     this.name = 'LicenceBackoff';
   }
 }
@@ -47,11 +56,11 @@ export interface TransportResponse {
   retryAfter?: string | null;
 }
 
-const MAX_RETRY_AFTER_MS = 86_400_000;
 const HTTP_DATE = /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
 
 /**
- * Retry-After as milliseconds, never above 24 h: whole seconds or an HTTP date (IMF-fixdate); null when
+ * Retry-After as milliseconds, never above 24 h (and 0 for "now" or a date in the past: the product should keep its
+ * own lower bound so a 0 does not become a tight loop): whole seconds or an HTTP date (IMF-fixdate); null when
  * absent or anything else. The cap matters: a timer above 2^31-1 ms fires at once in Node, and a forged
  * answer must not be able to switch checks off for years.
  */
@@ -104,25 +113,46 @@ export interface KeyStore {
 }
 
 const chains = new WeakMap<KeyStore, Promise<unknown>>();
+const MAX_SAVE_ATTEMPTS = 3;
+
+export type SaveStatus = 'saved' | 'not_newer' | 'lost_race';
+
+function withTimeout<T>(work: T | Promise<T>, timeoutMs: number | undefined, what: string): Promise<T> {
+  if (timeoutMs === undefined) return Promise.resolve(work);
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`key store ${what} timed out after ${timeoutMs} ms`)), timeoutMs);
+  });
+  return Promise.race([Promise.resolve(work), timeout]).finally(() => clearTimeout(timer));
+}
 
 /**
  * Saves `next` only when it is strictly newer than the stored set, so two checks that finish out of
- * order cannot roll the trust back (a revoked key would be trusted again). Calls on one store object
- * run one after another; across processes the store's compare-and-save decides, and a lost race
- * reloads and tries again (at most 3 times). Returns whether it saved.
+ * order cannot roll the trust back (a revoked key would be trusted again). Tells `saved`, `not_newer`
+ * (nothing to do) and `lost_race` (the compare-and-save failed on every attempt: something else keeps writing).
+ *
+ * Calls on one store OBJECT run one after another. That does not cover two wrappers around the same
+ * storage, two processes or two copies of this package: a shared store MUST implement the compare-and-save in
+ * `save`. A lost race reloads and tries again, at most 3 times. `timeoutMs` bounds each load and save, so a
+ * store that never answers cannot block every later check (the hung call itself cannot be cancelled).
  */
-export function saveIfNewer(store: KeyStore, next: KeySet): Promise<boolean> {
-  const run = async (): Promise<boolean> => {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const held = await store.load();
-      if (!(parseUtc(next.issued_at) > parseUtc(held.issued_at))) return false;
-      if ((await store.save(next, held.issued_at)) !== false) return true;
+export function saveKeySet(store: KeyStore, next: KeySet, options: { timeoutMs?: number } = {}): Promise<SaveStatus> {
+  const run = async (): Promise<SaveStatus> => {
+    for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
+      const held = await withTimeout(store.load(), options.timeoutMs, 'load');
+      if (!(parseUtc(next.issued_at) > parseUtc(held.issued_at))) return 'not_newer';
+      if ((await withTimeout(store.save(next, held.issued_at), options.timeoutMs, 'save')) !== false) return 'saved';
     }
-    return false;
+    return 'lost_race';
   };
   const queued = (chains.get(store) ?? Promise.resolve()).then(run, run);
   chains.set(store, queued.catch(() => undefined));
   return queued;
+}
+
+/** `saveKeySet` as a boolean: whether it saved. */
+export async function saveIfNewer(store: KeyStore, next: KeySet, options: { timeoutMs?: number } = {}): Promise<boolean> {
+  return (await saveKeySet(store, next, options)) === 'saved';
 }
 
 export function createMemoryKeyStore(root: KeySet): KeyStore {
@@ -143,8 +173,10 @@ export interface LicenceDecision {
   action: LicenceAction;
   /** Worth a log line or an alert: something that should not happen on an honest network. */
   alarm: boolean;
-  /** Set for a backoff: how long to wait, when the server said. */
+  /** Set for a backoff: how long to wait, when the server said (within [0, 24 h]). */
   retryAfterMs?: number | null;
+  /** The underlying error of an outage (for example the raw network error the transport threw), for the log. */
+  cause?: unknown;
 }
 
 /**
@@ -173,15 +205,19 @@ export function decideError(error: unknown): LicenceDecision {
   if (isLicenceError(error)) {
     if (error.licenceError === 'refusal') return { action: 'hold', alarm: true };
     if (error.licenceError === 'backoff') {
-      return { action: 'hold', alarm: false, retryAfterMs: (error as LicenceBackoff).retryAfterMs ?? null };
+      // Clamped again here: a branded object from another copy (or forged) is not trusted to be in range.
+      return { action: 'hold', alarm: false, retryAfterMs: clampWait((error as { retryAfterMs?: unknown }).retryAfterMs) };
     }
-    return { action: 'hold', alarm: false };
+    return error.cause === undefined ? { action: 'hold', alarm: false } : { action: 'hold', alarm: false, cause: error.cause };
   }
   throw error; // not ours: a bug, not an outage
 }
 
 export interface LicenceCheckerOptions {
-  /** One HTTP request: auth, TLS, timeout and redirects are the product's. A network failure should throw LicenceUnavailable. */
+  /**
+   * One HTTP request: auth, TLS, timeout and redirects are the product's. Whatever it throws that is not already a
+   * Licence* error is wrapped as LicenceUnavailable with the original as `cause` (it reaches `decision.cause`).
+   */
   transport: (req: { method: 'GET' | 'POST'; path: string; body?: string }) => Promise<TransportResponse>;
   keyStore: KeyStore;
   product: string;
@@ -189,13 +225,23 @@ export interface LicenceCheckerOptions {
   installationId?: string | null;
   now?: () => Date;
   skewMs?: number;
+  /** Bounds each key store load and save, in ms. Default 15000; 0 or less switches it off. */
+  storeTimeoutMs?: number;
+  /** After this many consecutive outages (default 3) `decideError` and `check()` raise the alarm. */
+  alarmAfterUnavailable?: number;
 }
 
 export interface LicenceChecker {
   /**
+   * `decideError` plus a memory: the alarm is raised for the Nth consecutive outage, so a transport that is broken
+   * (a bug in the product's code, a dead proxy) does not hold silently for ever. Any check that gets an answer resets it.
+   */
+  decideError(error: unknown): LicenceDecision;
+  /**
    * One check. Resolves with the outcome and its decision; the key store is updated when a rotation was
    * followed, and a store failure then comes back as `saveError` instead of losing the decision (a
-   * legitimate `close` must still close). Transport errors (LicenceRefusal, LicenceBackoff,
+   * legitimate `close` must still close); a save that lost the race on every attempt is `saveError` with code
+   * `save_lost_race`. Transport errors (LicenceRefusal, LicenceBackoff,
    * LicenceUnavailable) propagate: pass them to decideError. A raw error thrown by the transport (a
    * network failure) is wrapped as LicenceUnavailable; the key fetch is classified the same way, so a
    * 401/403 on /v1/keys is an alarm and a 429 carries its retryAfterMs.
@@ -204,6 +250,17 @@ export interface LicenceChecker {
 }
 
 export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChecker {
+  const storeTimeoutMs = options.storeTimeoutMs === undefined ? 15_000 : options.storeTimeoutMs > 0 ? options.storeTimeoutMs : undefined;
+  const alarmAfter = options.alarmAfterUnavailable ?? 3;
+  let outages = 0;
+  const track = (error: unknown): LicenceDecision => {
+    const decision = decideError(error);
+    if (isLicenceError(error) && error.licenceError === 'unavailable') {
+      outages++;
+      if (outages >= alarmAfter) return { ...decision, alarm: true };
+    }
+    return decision;
+  };
   const send = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) => {
     let res: TransportResponse;
     try {
@@ -215,8 +272,9 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
     return classifyResponse(res, options.now?.());
   };
   return {
+    decideError: track,
     async check() {
-      const held = await options.keyStore.load();
+      const held = await withTimeout(options.keyStore.load(), storeTimeoutMs, 'load');
       // checkLicense (through walkKeyChain) reports a failed key fetch only as fetch_failed; keep the
       // real error here so a refusal is not mistaken for an outage.
       let keyError: unknown;
@@ -240,14 +298,17 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
       let saveError: unknown;
       if (outcome.keySet !== held) {
         try {
-          await saveIfNewer(options.keyStore, outcome.keySet);
+          const status = await saveKeySet(options.keyStore, outcome.keySet, { timeoutMs: storeTimeoutMs });
+          if (status === 'lost_race') saveError = Object.assign(new Error('save_lost_race'), { code: 'save_lost_race' });
         } catch (e) {
           saveError = e;
         }
       }
       let decision = decide(outcome);
       if (keyError !== undefined && outcome.state === 'rejected' && outcome.detail === 'fetch_failed') {
-        decision = decideError(keyError); // a bug in the key fetch is thrown, not swallowed
+        decision = track(keyError); // a bug in the key fetch is thrown, not swallowed
+      } else {
+        outages = 0;
       }
       return saveError === undefined ? { outcome, decision } : { outcome, decision, saveError };
     },

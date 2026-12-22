@@ -42,7 +42,7 @@ persistence engine, and what "close" does to the tenant.
 
 `@platform/licensing/adapter` (new subpath, additive, same tarball): `createLicenceChecker({ transport, keyStore,
 product, clientId, installationId? })` returning `check(): Promise<{ outcome, decision }>`. The transport is the
-product's fetch-like function returning `{ status, headers, text }`, so the adapter never imports `fetch`.
+product's fetch-like function returning `{ status, text, retryAfter }` (`retryAfter` is the raw Retry-After header), so the adapter never imports `fetch`.
 
 ## Decisions (technical, taken 2026-12-22)
 
@@ -62,3 +62,13 @@ and a separate decision.
 
 A contract test with a fake Central Admin (as in `hosted-check.test.ts`) run by both products in CI, the decision
 table as a table-driven test, and the monotonic store with two concurrent checks.
+
+## Added after review
+
+- A shared key store MUST implement compare-and-save (`save(next, expectedIssuedAt)` returns `false` on a lost race): serialisation
+  is per store object only. `saveKeySet` tells `saved`, `not_newer` and `lost_race`; `check()` reports `save_lost_race`.
+- Waits are clamped to [0, 24 h] everywhere (parser, `LicenceBackoff`, `decideError`); a 0 is the product's to floor.
+- `storeTimeoutMs` (default 15 s) bounds each store load and save.
+- `decision.cause` carries the underlying error of an outage; `checker.decideError` raises the alarm on the 3rd consecutive outage
+  (`alarmAfterUnavailable`), and any answered check resets the count.
+

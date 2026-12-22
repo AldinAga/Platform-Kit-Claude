@@ -11,6 +11,7 @@ import {
   LicenceUnavailable,
   parseRetryAfter,
   saveIfNewer,
+  saveKeySet,
   type KeyStore,
   type TransportResponse,
 } from './adapter.js';
@@ -220,7 +221,7 @@ describe('createLicenceChecker', () => {
     };
     const e = await make(down).checker.check().catch((x: unknown) => x);
     expect(e).toBeInstanceOf(LicenceUnavailable);
-    expect(decideError(e)).toEqual({ action: 'hold', alarm: false });
+    expect(decideError(e)).toMatchObject({ action: 'hold', alarm: false, cause: expect.any(TypeError) });
   });
 
   it('key fetch failures keep their class: 401/403 alarm, 429 carries retryAfterMs, 5xx plain hold', async () => {
@@ -334,3 +335,155 @@ describe('saveIfNewer under a race', () => {
     expect(await saveIfNewer(store, A)).toBe(true);
   });
 });
+
+describe('compare-and-save, exhaustively', () => {
+  const at = (iso: string): KeySet => ({ issued_at: iso, keys: next.keys });
+  const A = at('2026-12-20T00:00:00Z');
+  const B = at('2026-12-10T00:00:00Z');
+  const C = at('2026-12-15T00:00:00Z');
+
+  it('a winner that wrote an OLDER set than ours: the retry reloads and saves ours', async () => {
+    let held = root;
+    let loads = 0;
+    let sneaked = false;
+    const store: KeyStore = {
+      load: () => (loads++, held),
+      save: (n, expected) => {
+        if (!sneaked) {
+          sneaked = true;
+          held = B; // another process wrote B (older than A) after our load
+        }
+        if (held.issued_at !== expected) return false;
+        held = n;
+        return true;
+      },
+    };
+    expect(await saveKeySet(store, A)).toBe('saved');
+    expect(held).toBe(A);
+    expect(loads).toBe(2); // the second attempt reloaded
+  });
+
+  it('the retry compares against the reloaded value, not the first one', async () => {
+    let held = root;
+    let sneaked = false;
+    const store: KeyStore = {
+      load: () => held,
+      save: (n, expected) => {
+        if (!sneaked) {
+          sneaked = true;
+          held = C;
+        }
+        if (held.issued_at !== expected) return false;
+        held = n;
+        return true;
+      },
+    };
+    expect(await saveKeySet(store, A)).toBe('saved');
+    expect(held).toBe(A);
+  });
+
+  it('three attempts, no more: a save that always loses stops after 3 and does not report success', async () => {
+    let saves = 0;
+    const store: KeyStore = { load: () => root, save: () => (saves++, false) };
+    expect(await saveKeySet(store, A)).toBe('lost_race');
+    expect(saves).toBe(3);
+    expect(await saveIfNewer(store, A)).toBe(false);
+  });
+
+  it('boundary: losing twice then winning saves; the third loss is the last', async () => {
+    let tries = 0;
+    const flaky = (winOn: number): KeyStore => {
+      tries = 0;
+      return { load: () => root, save: () => ++tries === winOn };
+    };
+    expect(await saveKeySet(flaky(3), A)).toBe('saved');
+    expect(await saveKeySet(flaky(4), A)).toBe('lost_race');
+  });
+
+  it('the in-memory store refuses a stale expected value', async () => {
+    const store = createMemoryKeyStore(root);
+    expect(store.save(B, 'not-the-held-value')).toBe(false);
+    expect(await store.load()).toBe(root);
+    expect(store.save(B, root.issued_at)).toBe(true);
+    expect(await store.load()).toBe(B);
+    expect(store.save(A, root.issued_at)).toBe(false); // root's value is stale now
+    expect(await store.load()).toBe(B);
+  });
+
+  it('check() reports save_lost_race instead of staying silent', async () => {
+    const keyStore: KeyStore = { load: () => root, save: () => false };
+    const c = centre2();
+    const r = await createLicenceChecker({ transport: c, keyStore, product: 'hotel', clientId: 'c-1', now: () => now }).check();
+    expect(r.decision.action).toBe('grant');
+    expect((r.saveError as { code: string }).code).toBe('save_lost_race');
+  });
+
+  it('a store that never answers cannot block the next save: timeoutMs', async () => {
+    const hung: KeyStore = { load: () => new Promise<KeySet>(() => undefined), save: () => true };
+    await expect(saveKeySet(hung, A, { timeoutMs: 20 })).rejects.toThrow(/timed out/);
+    // the chain went on: another call on the same object is answered (and times out the same way, not forever)
+    await expect(saveKeySet(hung, A, { timeoutMs: 20 })).rejects.toThrow(/timed out/);
+  });
+
+  it('the checker times out a hanging store load', async () => {
+    const hung: KeyStore = { load: () => new Promise<KeySet>(() => undefined), save: () => true };
+    const checker = createLicenceChecker({ transport: centre2(), keyStore: hung, product: 'hotel', clientId: 'c-1', now: () => now, storeTimeoutMs: 20 });
+    await expect(checker.check()).rejects.toThrow(/timed out/);
+  });
+});
+
+/** A minimal active-answer centre for the cases above. */
+function centre2() {
+  return async (req: { method: 'GET' | 'POST'; path: string; body?: string }): Promise<TransportResponse> => {
+    if (req.path.startsWith('/v1/keys')) return ok({ keySets: [set2] });
+    const body = JSON.parse(req.body!) as { clientId: string; nonce: string };
+    const payload = { type: 'license_check', product: 'hotel', client_id: body.clientId, installation_id: null, nonce: body.nonce, result: 'active', subscription_status: 'active', modules: ['pos'], limits: {}, current_period_end: '2026-12-31T00:00:00.000Z', grace_until: '2027-01-07T00:00:00.000Z', error_code: null, issued_at: '2026-12-21T10:00:00.000Z', expires_at: '2026-12-21T10:10:00.000Z' } as LicenseCheckPayload;
+    return ok({ signed: signLicenseCheck(payload, s2) });
+  };
+}
+
+describe('wait values and causes', () => {
+  it('a branded backoff cannot carry a wait outside [0, 24 h]', () => {
+    const mk = (retryAfterMs: unknown) => Object.assign(new Error('x'), { licenceError: 'backoff', retryAfterMs });
+    expect(decideError(mk(1e15))).toMatchObject({ retryAfterMs: 86_400_000 });
+    expect(decideError(mk(Infinity))).toMatchObject({ retryAfterMs: null });
+    expect(decideError(mk(-5))).toMatchObject({ retryAfterMs: 0 });
+    for (const bad of ['5000', NaN, null, undefined, {}]) expect(decideError(mk(bad))).toMatchObject({ retryAfterMs: null });
+    expect(new LicenceBackoff(1e15).retryAfterMs).toBe(86_400_000);
+    expect(new LicenceBackoff(-1).retryAfterMs).toBe(0);
+    expect(new LicenceBackoff(NaN).retryAfterMs).toBeNull();
+    expect(new LicenceBackoff(null).retryAfterMs).toBeNull();
+  });
+
+  it('the cause of an outage reaches the decision', () => {
+    const raw = new TypeError('fetch failed');
+    expect(decideError(new LicenceUnavailable('x', { cause: raw }))).toEqual({ action: 'hold', alarm: false, cause: raw });
+    expect('cause' in decideError(new LicenceUnavailable('x'))).toBe(false);
+  });
+
+  it('a transport that keeps failing raises the alarm on the third outage in a row; an answer resets it', async () => {
+    let broken = true;
+    const transport = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) => {
+      if (broken) throw new TypeError('boom');
+      return centre2()(req);
+    };
+    const checker = createLicenceChecker({ transport, keyStore: createMemoryKeyStore(root), product: 'hotel', clientId: 'c-1', now: () => now });
+    const fail = async () => checker.decideError(await checker.check().catch((e: unknown) => e));
+    const first = await fail();
+    expect(first).toMatchObject({ action: 'hold', alarm: false });
+    expect((first.cause as Error).message).toBe('boom');
+    expect((await fail()).alarm).toBe(false);
+    expect((await fail()).alarm).toBe(true);
+    broken = false;
+    expect((await checker.check()).decision.action).toBe('grant');
+    broken = true;
+    expect((await fail()).alarm).toBe(false);
+  });
+
+  it('a refusal or a backoff does not count as an outage', async () => {
+    const checker = createLicenceChecker({ transport: async () => err(429, '', '5'), keyStore: createMemoryKeyStore(root), product: 'hotel', clientId: 'c-1', now: () => now, alarmAfterUnavailable: 1 });
+    const d = checker.decideError(await checker.check().catch((e: unknown) => e));
+    expect(d).toEqual({ action: 'hold', alarm: false, retryAfterMs: 5000 });
+  });
+});
+
