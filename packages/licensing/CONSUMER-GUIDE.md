@@ -50,7 +50,15 @@ pravilom iz tabele i `update(fn)` koji u jednoj transakciji čita, primeni `fn` 
 ## 3. Oporavak pošteno zaključanog korisnika
 
 - Nova potpisana licenca (veći `issued_at`) sama poništava watermark (`evaluateLicense`, pravilo 7); nije potreban
-  poseban kod, samo ispravno spajanje iz odeljka 2.
+  poseban kod, samo ispravno spajanje iz odeljka 2. Ali "nova" znači novo potpisana, ne samo ponovo preuzeta:
+  - Bez veze sa Centralnim Adminom nema oporavka. Korisnik ostaje zaključan (`clock_rollback`) dok stvarno vreme ne
+    stigne do watermarka, najduže do `grace_until` te licence.
+  - Centralni Admin ne potpisuje licencu ponovo po satu. Pri `GET` licence (Admin Panel
+    `installation-api.service.ts`, `refreshDue`) izdaje novu reviziju tek kad do `valid_until` ostane manje od polovine
+    trajanja te licence, samo za pretplatu u stanju `trial`, `active` ili `past_due` i dok `valid_until` ne dostigne
+    kraj perioda pretplate. Ponovo preuzimanje iste licence (isti `issued_at`) ne oslobađa watermark.
+  - Zato ne računaj da će sveža licenca stići u roku od sat vremena. Brži oporavak ne zavisi od ritma licence: potpisan
+    odgovor na `POST /v1/licenses/check` i `acceptTrustedTime` (niže).
 - Potpisan odgovor na `POST /v1/licenses/check`: u `createLicenceChecker` prosledi
   `memoryStore: { update(fn) }` i `onMemoryError`. Adapter posle PROVERENOG odgovora (potpis, product, client, nonce koji
   si upravo poslao, svežina) poziva `update` sa `acceptTrustedTime(memory, payload.issued_at)`. `check()` ne čeka taj
