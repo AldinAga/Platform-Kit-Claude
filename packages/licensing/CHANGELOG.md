@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.2 (proposal, not tagged or published)
+## 0.9.2
 
 Contract and guide only; the verifier itself is unchanged except one guard in `acceptTrustedTime`. A product on 0.9.1 that does not run the new contract block loses nothing; it just cannot prove the clock protection with one test.
 
