@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { formatDate, formatDateTime, formatRsd, paymentLabel, parseRsdInput, plural, pluralForm } from './index.js';
 
 const each = (rows: unknown[][], name: string, fn: (...a: any[]) => void) => rows.forEach((r) => it(`${name} ${JSON.stringify(r)}`, () => fn(...r)));
@@ -39,8 +39,11 @@ describe('beyond the vectors', () => {
     }
   });
   it('refuses dates it would read differently per host or era', () => {
-    for (const bad of v.datesRefused) expect(() => formatDate(bad)).toThrow();
-    for (const bad of v.datesRefused) expect(() => formatDateTime(bad)).toThrow();
+    for (const bad of v.datesRefused) {
+      const kind = typeof bad === 'string' || typeof bad === 'number' ? RangeError : TypeError;
+      expect(() => formatDate(bad)).toThrow(kind);
+      expect(() => formatDateTime(bad)).toThrow(kind);
+    }
     expect(formatDate('2026-11-03T10:00:00+01:00')).toBe('03.11.2026.');
     expect(formatDate('2026-11-03T23:30:00-05:00')).toBe('04.11.2026.');
   });
@@ -50,12 +53,17 @@ describe('beyond the vectors', () => {
     expect(() => formatDate(null as never)).toThrow(TypeError);
     expect(() => formatDate({} as never)).toThrow(TypeError);
   });
-  it('the Intl formatter is built once, then reused', () => {
+  it('the Intl formatter is built on first use and then reused', async () => {
     const real = Intl.DateTimeFormat;
     let built = 0;
     (Intl as any).DateTimeFormat = function (...a: unknown[]) { built++; return new (real as any)(...a); };
-    try { formatDate(0); formatDate(1e12); formatDateTime(2e12); } finally { (Intl as any).DateTimeFormat = real; }
-    expect(built).toBeLessThanOrEqual(1);
+    try {
+      vi.resetModules();
+      const fresh = await import('./index.js');
+      expect(built).toBe(0); // importing builds nothing
+      fresh.formatDate(0); fresh.formatDate(1e12); fresh.formatDateTime(2e12);
+      expect(built).toBe(1);
+    } finally { (Intl as any).DateTimeFormat = real; }
   });
   it('-0 formats as zero', () => {
     expect(formatRsd(-0, { symbol: 'din.' })).toBe('0,00\u00a0din.');
@@ -72,10 +80,26 @@ describe('beyond the vectors', () => {
       expect(parseRsdInput(formatRsd(minor, { symbol }))).toBe(minor === 0 ? 0 : minor);
     }
   });
-  it('importing and formatting amounts does not touch Intl', () => {
+  it('a runtime without tz data still imports; amounts work, only dates throw', async () => {
     const real = Intl.DateTimeFormat;
     (Intl as any).DateTimeFormat = function () { throw new RangeError('no tz data'); };
-    try { expect(formatRsd(100, { symbol: 'RSD' })).toBe('1,00\u00a0RSD'); } finally { (Intl as any).DateTimeFormat = real; }
+    try {
+      vi.resetModules();
+      const fresh = await import('./index.js');
+      expect(fresh.formatRsd(100, { symbol: 'RSD' })).toBe('1,00\u00a0RSD');
+      expect(fresh.parseRsdInput('1,00')).toBe(100);
+      expect(() => fresh.formatDate(0)).toThrow(RangeError);
+    } finally { (Intl as any).DateTimeFormat = real; }
+  });
+  it('lowercase t and z are accepted (RFC 3339 allows them)', () => {
+    expect(formatDate('2026-11-03t10:00:00z')).toBe('03.11.2026.');
+  });
+  it('the year range is the Belgrade year', () => {
+    expect(formatDate('1900-01-01T00:00:00Z')).toBe('01.01.1900.');
+    expect(formatDate('1899-12-31T23:00:00Z')).toBe('01.01.1900.');
+    expect(() => formatDate('1899-12-31T22:59:59Z')).toThrow(RangeError);
+    expect(formatDate('2999-12-31T22:59:59Z')).toBe('31.12.2999.');
+    expect(() => formatDate('2999-12-31T23:00:00Z')).toThrow(RangeError);
   });
   it('an invalid date throws', () => {
     expect(() => formatDate('nope')).toThrow(RangeError);
