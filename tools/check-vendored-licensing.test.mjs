@@ -13,7 +13,7 @@ const bytes = Buffer.from('tarball bytes');
 const { createHash } = await import('node:crypto');
 const hash = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
 const releases = join(dir, 'releases.json');
-writeFileSync(releases, JSON.stringify({ 'platform-licensing': { '1.2.3': hash } }));
+writeFileSync(releases, JSON.stringify({ 'platform-licensing': { '1.2.3': hash }, 'platform-money': { '4.5.6': hash } }));
 const run = (name, content) => {
   const f = join(dir, name);
   writeFileSync(f, content);
@@ -35,5 +35,12 @@ test('--ref with --releases still reads the local table', () => {
   const f = join(dir, 'platform-licensing-1.2.3.tgz');
   writeFileSync(f, bytes);
   assert.equal(spawnSync(process.execPath, [script, '--ref', 'abc123', '--releases', releases, f], { encoding: 'utf8' }).status, 0);
+});
+test('platform-money is checked against its own table entry', () => {
+  assert.equal(run('platform-money-4.5.6.tgz', bytes).status, 0);
+  assert.equal(run('platform-money-4.5.6.tgz', Buffer.from('other')).status, 1);
+  // a version that exists only for the other package is unknown, never a pass
+  assert.equal(run('platform-money-1.2.3.tgz', bytes).status, 2);
+  assert.equal(run('platform-licensing-4.5.6.tgz', bytes).status, 2);
 });
 

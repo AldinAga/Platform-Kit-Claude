@@ -1,7 +1,7 @@
-// Fails when a vendored platform-licensing tarball differs from the one the kit released.
+// Fails when a vendored platform-licensing or platform-money tarball differs from the one the kit released.
 // No install needed (Node 20+). From a consumer repo:
 //   curl -fsSL https://raw.githubusercontent.com/AldinAga/Platform-Kit-Claude/master/tools/check-vendored-licensing.mjs | node --input-type=module - vendor/platform/platform-licensing-0.5.2.tgz
-// The version comes from the file name; the expected sha512 from releases.json in the kit
+// (the same for vendor/platform/platform-money-<x.y.z>.tgz). The version comes from the file name; the expected sha512 from releases.json in the kit
 // (fetched from master, from `--ref <commit SHA or tag>` so the check does not depend on a moving branch,
 // or `--releases <path>` for a local copy). Exit 0 match, 1 mismatch,
 // 2 usage error or version not in releases.json (an unknown version is never a pass).
@@ -14,11 +14,12 @@ const raw = (ref) => `https://raw.githubusercontent.com/AldinAga/Platform-Kit-Cl
 const REF = /^[0-9A-Za-z][0-9A-Za-z._-]{0,99}$/;
 
 function expectedFor(releases, file) {
-  const m = /^platform-licensing-(\d+\.\d+\.\d+)\.tgz$/.exec(basename(file));
-  if (!m) return { error: `${file}: expected a file named platform-licensing-<x.y.z>.tgz` };
-  const expected = releases?.['platform-licensing']?.[m[1]];
-  if (typeof expected !== 'string') return { error: `version ${m[1]} is not in releases.json` };
-  return { version: m[1], expected };
+  const m = /^platform-(licensing|money)-(\d+\.\d+\.\d+)\.tgz$/.exec(basename(file));
+  if (!m) return { error: `${file}: expected a file named platform-licensing-<x.y.z>.tgz or platform-money-<x.y.z>.tgz` };
+  const name = `platform-${m[1]}`;
+  const expected = releases?.[name]?.[m[2]];
+  if (typeof expected !== 'string') return { error: `${name} ${m[2]} is not in releases.json` };
+  return { name, version: m[2], expected };
 }
 
 async function main(argv) {
@@ -32,7 +33,7 @@ async function main(argv) {
   }
   const [file] = argv;
   if (!file) {
-    console.error('usage: node check-vendored-licensing.mjs [--ref <sha>] [--releases <releases.json>] <platform-licensing-x.y.z.tgz>');
+    console.error('usage: node check-vendored-licensing.mjs [--ref <sha>] [--releases <releases.json>] <platform-licensing|money-x.y.z.tgz>');
     return 2;
   }
   let releases;
@@ -49,10 +50,10 @@ async function main(argv) {
   }
   const actual = 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64');
   if (actual !== r.expected) {
-    console.error(`MISMATCH platform-licensing ${r.version}\n  vendored: ${actual}\n  released: ${r.expected}`);
+    console.error(`MISMATCH ${r.name} ${r.version}\n  vendored: ${actual}\n  released: ${r.expected}`);
     return 1;
   }
-  console.log(`ok platform-licensing ${r.version} matches the released tarball`);
+  console.log(`ok ${r.name} ${r.version} matches the released tarball`);
   return 0;
 }
 
