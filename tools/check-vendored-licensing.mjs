@@ -1,4 +1,4 @@
-// Fails when a vendored platform-licensing or platform-money tarball differs from the one the kit released.
+// Fails when a vendored platform-* tarball differs from the one the kit released.
 // No install needed (Node 20+). From a consumer repo:
 //   curl -fsSL https://raw.githubusercontent.com/AldinAga/Platform-Kit-Claude/master/tools/check-vendored-licensing.mjs | node --input-type=module - vendor/platform/platform-licensing-0.5.2.tgz
 // (the same for vendor/platform/platform-money-<x.y.z>.tgz). The version comes from the file name; the expected sha512 from releases.json in the kit
@@ -14,8 +14,8 @@ const raw = (ref) => `https://raw.githubusercontent.com/AldinAga/Platform-Kit-Cl
 const REF = /^[0-9A-Za-z][0-9A-Za-z._-]{0,99}$/;
 
 function expectedFor(releases, file) {
-  const m = /^platform-(licensing|money)-(\d+\.\d+\.\d+)\.tgz$/.exec(basename(file));
-  if (!m) return { error: `${file}: expected a file named platform-licensing-<x.y.z>.tgz or platform-money-<x.y.z>.tgz` };
+  const m = /^platform-(licensing|money|fiscal-rs|onboarding)-(\d+\.\d+\.\d+)\.tgz$/.exec(basename(file));
+  if (!m) return { error: `${file}: expected a file named platform-<licensing|money|fiscal-rs|onboarding>-<x.y.z>.tgz` };
   const name = `platform-${m[1]}`;
   const expected = releases?.[name]?.[m[2]];
   if (typeof expected !== 'string') return { error: `${name} ${m[2]} is not in releases.json` };
@@ -33,7 +33,7 @@ async function main(argv) {
   }
   const [file] = argv;
   if (!file) {
-    console.error('usage: node check-vendored-licensing.mjs [--ref <sha>] [--releases <releases.json>] <platform-licensing|money-x.y.z.tgz>');
+    console.error('usage: node check-vendored-licensing.mjs [--ref <sha>] [--releases <releases.json>] <platform-NAME-x.y.z.tgz>');
     return 2;
   }
   let releases;

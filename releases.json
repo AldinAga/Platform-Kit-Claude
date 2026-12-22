@@ -12,5 +12,11 @@
   },
   "platform-money": {
     "0.3.0": "sha512-J4k+uCdWKovMogdtdz8VUdLycm1WAtwnIvfd1e2kMWe0YqiqS5AYX+ddDyUK5jcCm92ZICVhHWHylR2dBNJZ5w=="
+  },
+  "platform-fiscal-rs": {
+    "0.1.2": "sha512-5xZtcWJ4StZsGpEQVzuz6Yda5FqCeActEU/pakQLW5YoxEFOf8yjoX4f2LIaajJn9R+zxYkgvpYbWe090HmaYg=="
+  },
+  "platform-onboarding": {
+    "0.1.0": "sha512-yEeR6OaHdkYqd6/zHUwwqbSDSqMj/Zq2e5J95uK32ZBC1vBYnMcRVt5C5GF1AeAR3OYYwUwiuBuN2iJFuca4sA=="
   }
 }
