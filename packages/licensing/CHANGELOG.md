@@ -2,7 +2,12 @@
 
 ## Unreleased (next minor, not published)
 
-Fix: setting the local clock back after expiry revived a licence. Rollback detection looked only at `issued_at` and the server time, and offline there is no server time. `VerifierMemory` gets an optional `highestNow` (highest clock reading of a successful evaluation, capped at that licence's `grace_until`); `evaluateLicense` returns it and refuses a clock below it minus the tolerance as `clock_rollback`. Memory without the field keeps working. The caller must persist the returned memory after every evaluation, as it already does for `highestRevision`, and the store must keep the new field.
+Fix: setting the local clock back after expiry revived a licence. Rollback detection looked only at `issued_at` and the server time, and offline there is no server time.
+
+- `VerifierMemory.highestNow` (optional): the local clock watermark. `evaluateLicense` returns it; a clock below it minus the tolerance is `clock_rollback`, and the state is read at the later of the clock and the watermark, so a clock set back by under the tolerance cannot improve the state. It is capped 1 ms after that licence's `grace_until` (an expired licence stays expired; a clock once far ahead cannot lock a licence beyond its own end) and moves at most once per `WATERMARK_STEP_MS` (1 h) of clock progress, so a store writes about once an hour, not on every evaluation. It never falls except through recovery.
+- Recovery for an honest user (clock set far ahead, or corrected back by more than about an hour): a licence issued after everything seen before (`issued_at` above `maxIssuedAt`) ends the old watermark, and `acceptTrustedTime(memory, time)` lowers it to a time the caller proved with a signed licence-check answer (`issued_at` of an answer `verifySignedLicenseCheck` accepted). Never pass the local clock or an unsigned server header.
+- Memory without the field keeps working. This fix protects nothing unless the consumer PERSISTS the memory `evaluateLicense` returns, with the new field, and feeds it back on the next evaluation (as `highestRevision` already needs). A consumer that does not store memory on evaluate (or whose store drops unknown fields, like a merge that copies three named fields) is still open.
+- Slack: up to one step (1 h) of rollback is possible before the watermark catches up; the licence ends at the cap regardless.
 
 ## 0.8.0
 

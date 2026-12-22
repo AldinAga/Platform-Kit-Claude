@@ -20,9 +20,11 @@ export interface VerifierMemory {
   maxIssuedAt: string | null;
   lastServerTime: string | null;
   /**
-   * Highest local clock reading seen by a successful evaluation, capped at that licence's grace_until.
+   * Local clock watermark: the highest clock reading of a successful evaluation, capped at 1 ms after that
+   * licence's grace_until, and written at most once per WATERMARK_STEP_MS of progress (or on reaching the cap).
    * Optional: memory saved by an older version has none. Without it, setting the clock back after expiry
-   * (offline, no server time) would revive the licence.
+   * (offline, no server time) would revive the licence. Never falls, except on a newer licence (issued_at above
+   * maxIssuedAt) or through acceptTrustedTime.
    */
   highestNow?: string | null;
 }
@@ -54,6 +56,8 @@ export type LicenseEvaluation =
   | { state: 'INVALID'; reason: InvalidReason }
   | { state: 'VALID' | 'GRACE' | 'EXPIRED'; payload: LicensePayload; memory: VerifierMemory };
 
+/** The watermark moves at most once per hour of clock progress (one store write), so it lags the clock by under this. */
+export const WATERMARK_STEP_MS = 3_600_000;
 const DEFAULT_CLOCK_TOLERANCE_MS = 600_000;
 // 90 days: covers the platform's 30-day term plus 7-day grace (spec 6.3) with room
 // for per-product leases.
@@ -127,16 +131,22 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
   if (!(graceMs - issuedMs <= maxSpan)) return invalid('bad_dates');
 
   // 7. Clock rollback against everything trustworthy we have seen.
-  const reference = Math.max(issuedMs, memoryIssuedMs, memoryServerMs, memoryNowMs);
+  // A licence issued after everything seen before is signed proof of the real time: it ends a watermark that a
+  // clock set far ahead (or an NTP correction) left too high. It cannot be forged offline.
+  const fresh = issuedMs > memoryIssuedMs;
+  const watermarkMs = fresh ? -Infinity : memoryNowMs;
+  const reference = Math.max(issuedMs, memoryIssuedMs, memoryServerMs, watermarkMs);
   if (!(nowMs >= reference - tolerance)) return invalid('clock_rollback');
 
-  // 8. State.
+  // 8. State. Read at the later of the clock and the watermark, so a clock set back by less than the tolerance
+  // cannot make a state better than it already was.
+  const stateMs = Math.max(nowMs, watermarkMs);
   let state: 'VALID' | 'GRACE' | 'EXPIRED';
   if (payload.subscription_status === 'suspended' || payload.subscription_status === 'cancelled') {
     state = 'EXPIRED';
-  } else if (nowMs <= validMs) {
+  } else if (stateMs <= validMs) {
     state = 'VALID';
-  } else if (nowMs <= graceMs) {
+  } else if (stateMs <= graceMs) {
     state = 'GRACE';
   } else {
     state = 'EXPIRED';
@@ -150,8 +160,32 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
       highestRevision: Math.max(memory.highestRevision, payload.revision),
       maxIssuedAt: memoryIssuedMs > issuedMs ? memory.maxIssuedAt : payload.issued_at,
       lastServerTime: memory.lastServerTime,
-      // Capped at grace_until: a clock that was once far ahead cannot lock a licence past its own end.
-      highestNow: new Date(Math.max(memoryNowMs, Math.min(nowMs, graceMs))).toISOString(),
+      highestNow: nextWatermark(memory.highestNow, watermarkMs, nowMs, graceMs),
     },
   };
+}
+
+// Cap 1 ms past grace_until: the licence is EXPIRED at the cap, so a clock set back never reads GRACE again, and a
+// clock that was once far ahead cannot lock the licence beyond its own end.
+function nextWatermark(stored: string | null | undefined, baseMs: number, nowMs: number, graceMs: number): string | null {
+  const cap = graceMs + 1;
+  const candidate = Math.min(nowMs, cap);
+  if (candidate > baseMs && (baseMs === -Infinity || candidate === cap || candidate - baseMs >= WATERMARK_STEP_MS)) {
+    return new Date(candidate).toISOString();
+  }
+  // Not written: keep what was stored (a fresh licence with nothing to write cannot happen: base is -Infinity).
+  return stored ?? null;
+}
+
+/**
+ * Lowers the watermark to a time the caller has PROVEN: the `issued_at` of a signed licence-check answer that
+ * `verifySignedLicenseCheck` accepted (its nonce is the one just sent, so it is the real time within the skew),
+ * never the local clock or an unsigned server header. Recovery after a clock was set far ahead or corrected back.
+ * Memory without a watermark, or with one at or below the given time, is returned as it is.
+ */
+export function acceptTrustedTime(memory: VerifierMemory, trustedTime: string): VerifierMemory {
+  const trustedMs = parseUtc(trustedTime);
+  if (Number.isNaN(trustedMs)) throw new TypeError('trustedTime is not a UTC ISO 8601 timestamp');
+  const markMs = checkMemoryTimestamp('highestNow', memory.highestNow ?? null);
+  return markMs > trustedMs ? { ...memory, highestNow: trustedTime } : memory;
 }
