@@ -1,0 +1,117 @@
+# Vodič za potrošače: @platform/licensing 0.9.1
+
+Za POS gateway, hotel hub i svaki proizvod koji proverava licencu. Kod u primerima je skica, ne gotov modul. Pravila
+iza vodiča su u `SPEC.md` (rule 7, 8 i memory update) i u `CHANGELOG.md`.
+
+## 1. Memorija verifikatora (`VerifierMemory`)
+
+```ts
+{ highestRevision: number, maxIssuedAt: string | null, lastServerTime: string | null, highestNow?: string | null }
+```
+
+`evaluateLicense` ne pamti ništa sam. Svaka uspešna evaluacija (`VALID`, `GRACE`, `EXPIRED`) vraća `memory` koju MORAŠ
+da sačuvaš i da vratiš u sledeći poziv. `INVALID` ne vraća memoriju: zadrži staru. Bez toga nema zaštite od starije
+licence (`highestRevision`, `maxIssuedAt`) ni od vraćanja sata (`highestNow`).
+
+`highestNow` je watermark lokalnog sata: najviše očitavanje sata uspešne evaluacije, ograničeno na `grace_until + 1 ms`
+te licence. Pomera se najviše jednom na `WATERMARK_STEP_MS` (1 h) napretka sata, pa je upis u bazu oko jednom na sat, a
+ne po zahtevu. Sat ispod njega minus tolerancija (10 min) daje `INVALID / clock_rollback`; stanje se čita na kasnijem od
+sata i watermarka. Polje je opciono: stara memorija bez njega radi.
+
+Granica zaštite (nemoj je prodavati kao više): sat vraćan pre svakog upisa (oko svakih 69 min) nikad ne upiše watermark,
+pa zaštita smanjuje korist od vraćanja sata, ne uklanja je. Tačni izvori vremena su server time, novija licenca i
+`acceptTrustedTime` (odeljak 3).
+
+## 2. Čuvanje: atomski, trajno, posle svake uspešne evaluacije
+
+1. Čitanje memorije, `evaluateLicense` i upis vraćene memorije idu u JEDNOM koraku: transakcija, ili isti lock koji
+   koristi svaki drugi pisac memorije. Dva zahteva koja se preklope ne smeju da upišu staru kopiju preko novije.
+2. Memorija mora da preživi restart: skladište je baza ili fajl. RAM keš sme samo kao keš koji se poništi pri upisu.
+3. Ako je memorija stigla iz `evaluateLicense` i razlikuje se od one koju si učitao, upiši je. Ako je ista, ne piši
+   (zato je upis redak).
+
+Spajanje dva pisca (kad skladište mora da spoji dve kopije; ovo NIJE `max` svih polja):
+
+| polje | pravilo |
+| --- | --- |
+| `highestRevision` | veće |
+| `lastServerTime` | kasnije |
+| `maxIssuedAt` | kasnije |
+| `highestNow` | ima ga kopija sa NOVIJIM `maxIssuedAt`; pri istom `maxIssuedAt` kasnije od dva |
+
+Razlog: nova potpisana licenca (`issued_at` iznad `maxIssuedAt`) poništava watermark koji je ostavio sat pogrešno
+postavljen unapred; ako spajanje zadrži veći stari `highestNow`, pošten korisnik ostaje zaključan kao `clock_rollback`
+dok stvarno vreme ne stigne do njega.
+
+Spuštanje watermarka (`acceptTrustedTime`, preko `memoryStore.update(fn)` adaptera) je DIREKTAN upis rezultata, ne
+spajanje: kopija koja ga spaja po većoj vrednosti vraća visoku vrednost. Dakle dva puta: `saveEvaluated(memory)` sa
+pravilom iz tabele i `update(fn)` koji u jednoj transakciji čita, primeni `fn` i piše rezultat.
+
+## 3. Oporavak pošteno zaključanog korisnika
+
+- Nova potpisana licenca (veći `issued_at`) sama poništava watermark (`evaluateLicense`, pravilo 7); nije potreban
+  poseban kod, samo ispravno spajanje iz odeljka 2.
+- Potpisan odgovor na `POST /v1/licenses/check`: u `createLicenceChecker` prosledi
+  `memoryStore: { update(fn) }` i `onMemoryError`. Adapter posle PROVERENOG odgovora (potpis, product, client, nonce koji
+  si upravo poslao, svežina) poziva `update` sa `acceptTrustedTime(memory, payload.issued_at)`. `check()` ne čeka taj
+  upis: kratak proces (skripta, cron) mora da pozove `await checker.flushMemory()` pre izlaska.
+- Odgovor se proverava lokalnim satom, pa oporavak preko provere radi tek kad je sat ponovo ispravan.
+- `acceptTrustedTime` pozivaš sam samo sa `issued_at` takvog odgovora. Nikad sa lokalnim satom, nepotpisanim `Date`
+  headerom ili vremenom iz zahteva. Vreme starije od `maxIssuedAt` odbija sam (vraća memoriju nepromenjenu).
+
+## 4. Skup ključeva i `expired_keyset`
+
+Od 0.8.0 skup ključeva može da nosi `expires_at` (isključivo). Čuvaj CEO skup, uključujući to polje: skladište koje
+upisuje samo `issued_at` i `keys` gubi istek posle prvog učitavanja.
+
+- `evaluateLicense` vraća `INVALID / expired_keyset`, a `verifySignedLicenseCheck` `expired_keyset`, kad `now` stigne do
+  `expires_at` poverenog skupa. To nije loša licenca: tretiraj kao `unknown_key`. Povuci `GET /v1/keys?since=`,
+  prihvati sa `acceptKeySet`, sačuvaj, pa ponovi proveru jednom. Nikad ne dodeljuj module na osnovu ovog odgovora. Ako
+  ključeve nije moguće povući: `hold` (zadrži poslednje poznato stanje), sa alarmom kad izvor radi a noviji skup ne
+  postoji. `checkLicense` i adapter to rade sami.
+- `acceptKeySet(signed, trusted, now?)`: sa `now` odbija skup čiji je `expires_at` prošao (`expired_keyset`), bez `now` ne
+  proverava istek. Istek POVERENOG skupa se ne gleda, pa istekao skup i dalje može da prihvati naslednika.
+- `walkKeyChain` ne prosleđuje `now`: staro-ka-novo hoda lanac u kome srednji skup može biti istekao a poslednji važeći.
+  Ne dodaj `now` u hodanje ručno. Istek poslednjeg skupa hvata verifikator pri sledećoj proveri (`expired_keyset`). Samo
+  kad prihvataš JEDAN skup koji mora da bude tekući (ručno unet skup, uvoz), zovi `acceptKeySet(set, trusted, new Date())`.
+- Uvođenje: hub sme da emituje skup sa `expires_at` tek kad svi potrošači rade verziju 0.8.0 ili novije. Starija
+  prihvata skup, odbaci polje i ne proverava istek.
+
+## 5. Ugovorni test
+
+Pokreni ugovorni test svojim stvarnim putem licence, ne samo bibliotekom:
+
+```ts
+import { describe, it } from 'vitest';
+import { runLicenseContract } from '@platform/licensing/contract';
+
+runLicenseContract({ describe, it }, {
+  evaluate: ({ envelope, installationId, keySet, now }) => myProduct.evaluateAndStore(envelope, installationId, keySet, now),
+  reset: () => myProduct.clearVerifierMemory(),   // prazna memorija pre svakog slučaja
+  restart: () => myProduct.dropRamCaches(),       // posle SVAKE evaluacije: sledeća čita iz trajnog skladišta
+});
+```
+
+`evaluate` mora da prođe kroz isto što i zahtev u produkciji (učitaj memoriju, `evaluateLicense`, sačuvaj vraćenu
+memoriju). `reset` i `restart` su obavezni uz `evaluate`; svi mogu biti async. Blok "local clock contract" (stiže sa
+izdanjem posle 0.9.1) pada za proizvod koji: ne čuva memoriju, drži je samo u RAM-u, čuva samo stara tri polja ili
+spaja po većoj vrednosti.
+
+## 6. Ne radi ovo
+
+- Ne spajaj memoriju sa `max` svih polja. Veći stari `highestNow` preživi novu licencu i zaključa pošten korisnika dok
+  ga stvarno vreme ne stigne (do `grace_until`).
+- Ne drži memoriju samo u RAM-u (keš objekat, singleton servisa). Restart je briše i vraćanje sata opet radi.
+- Ne čuvaj samo imenovana polja (`highestRevision`, `maxIssuedAt`, `lastServerTime`) u kolonama koje ne znaju
+  `highestNow`: polje nestaje na prvom upisu. Dodaj ga u šemu (null za stare redove) i u spajanje.
+- Ne zovi `evaluateLicense` bez upisa vraćene memorije (servis koji samo čita). To je ista rupa kao bez polja.
+- Ne gutaj grešku upisa. Upis koji padne znači da je zaštita isključena do sledećeg uspešnog upisa: loguj, digni alarm
+  posle ponavljanja, pa ponovi pri sledećoj evaluaciji; odluku o licenci ne menjaj zbog toga, ali ne javljaj "sve u redu".
+- Ne čitaj, pa kasnije upisuj staru kopiju (load pa save): pregazićeš reviziju ili `maxIssuedAt` koji je evaluacija
+  upravo upisala i stara aktivna licenca opet prolazi.
+- Ne prosleđuj `acceptTrustedTime` lokalni sat ni vreme koje nije iz potpisanog, upravo proverenog odgovora.
+- Ne izlazi iz kratkog procesa pre `await checker.flushMemory()`.
+- Ne čekaj upis memorije pre odluke o `close`: adapter ga radi u pozadini (`storeTimeoutMs`, red najviše 8, zatim se
+  odbacuje uz `onMemoryError`).
+- Ne upisuj skup ključeva bez `expires_at` i ne tretiraj `expired_keyset` kao grešku licence ili kao razlog za
+  `close`.
