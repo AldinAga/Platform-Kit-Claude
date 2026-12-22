@@ -155,15 +155,23 @@ function timerMs(value: unknown, fallback: number): number {
 }
 
 const memoryChains = new WeakMap<object, Promise<unknown>>();
+const memoryPending = new WeakMap<object, number>();
+/** Updates waiting behind a stuck one are dropped past this (they only lower a watermark to a later answer's time). */
+export const MAX_PENDING_MEMORY_UPDATES = 8;
 
 /**
- * Memory updates of one store run one after another, never overlapping, and a stuck one cannot block the next for longer
- * than `timeoutMs` (with `null` it can: a store that never answers then needs the product's own timeout).
+ * Memory updates of one store run one after another; each one's timeout starts when IT starts, not when it was queued.
+ * A timed-out update is not cancelled (it may still finish later, overlapping the next one), and with `timeoutMs`
+ * `undefined` a stuck update blocks the queue for good: at most MAX_PENDING_MEMORY_UPDATES wait, the rest are rejected.
  */
 function queueMemoryUpdate(store: NonNullable<LicenceCheckerOptions['memoryStore']>, fn: (m: VerifierMemory) => VerifierMemory, timeoutMs: number | undefined): Promise<void> {
+  const pending = memoryPending.get(store) ?? 0;
+  if (pending >= MAX_PENDING_MEMORY_UPDATES) return Promise.reject(new Error('memory store update queue is full: an earlier update is stuck'));
+  memoryPending.set(store, pending + 1);
   const prev = memoryChains.get(store) ?? Promise.resolve();
-  const link = withTimeout(prev.then(() => store.update(fn)), timeoutMs, 'update', 'memory store');
-  memoryChains.set(store, link.catch(() => undefined));
+  const link = prev.then(() => withTimeout(Promise.resolve().then(() => store.update(fn)), timeoutMs, 'update', 'memory store'));
+  const settled = link.catch(() => undefined).then(() => void memoryPending.set(store, (memoryPending.get(store) ?? 1) - 1));
+  memoryChains.set(store, settled);
   return link;
 }
 
@@ -323,6 +331,12 @@ export interface LicenceChecker {
    */
   decideError(error: unknown): LicenceDecision;
   /**
+   * Resolves (never rejects) when the memory updates queued so far have finished or timed out. `check()` does not wait
+   * for them, so a short-lived process (a script, a cron run) must `await checker.flushMemory()` before it exits, or
+   * the watermark lowering is lost.
+   */
+  flushMemory(): Promise<void>;
+  /**
    * One check. Resolves with the outcome and its decision; the key store is updated when a rotation was
    * followed, and a store failure then comes back as `saveError` instead of losing the decision (a
    * legitimate `close` must still close); a save that lost the race on every attempt is `saveError` with code
@@ -331,12 +345,6 @@ export interface LicenceChecker {
    * network failure) is wrapped as LicenceUnavailable; the key fetch is classified the same way, so a
    * 401/403 on /v1/keys is an alarm and a 429 carries its retryAfterMs.
    */
-  /**
-   * Resolves (never rejects) when the memory updates queued so far have finished or timed out. `check()` does not wait
-   * for them, so a short-lived process (a script, a cron run) must `await checker.flushMemory()` before it exits, or
-   * the watermark lowering is lost.
-   */
-  flushMemory(): Promise<void>;
   check(): Promise<{ outcome: LicenseCheckOutcome; decision: LicenceDecision; saveError?: unknown }>;
 }
 
