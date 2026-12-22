@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+New entry point `@platform/licensing/adapter` (additive; the main entry is unchanged). Spec: `docs/plans/2026-12-22-licence-adapter-spec.md`.
+
+- `classifyResponse`: 2xx gives the parsed JSON; 401/403 and other 4xx throw `LicenceRefusal` (status, code), 429 `LicenceBackoff` (`retryAfterMs`), 5xx, redirects and unreadable bodies `LicenceUnavailable`.
+- `KeyStore` and `saveIfNewer` (saves only a strictly newer key set), `createMemoryKeyStore`.
+- `decide(outcome)`: grant for `active`, close ONLY for a verified `inactive`, hold for `outage` and `rejected` (alarm for every rejection except `unknown_key` with `detail: fetch_failed`). `decideError(error)`: always hold; alarm only for a refusal.
+- `createLicenceChecker({ transport, keyStore, product, clientId, installationId?, now?, skewMs? })`: `check()` wires `checkLicense`, the key chain and the store, and returns `{ outcome, decision }`; transport errors propagate to `decideError`.
+
 ## 0.6.1
 
 - `checkLicense`: a `rejected` outcome for `unknown_key` carries `detail`: `fetch_failed` (the key source could not be read: an outage, hold state) or `unknown_key` (still unknown after the keys were read, or no `fetchKeys`: an alarm). Nothing else changed.

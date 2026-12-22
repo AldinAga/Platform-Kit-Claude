@@ -1,6 +1,6 @@
 # Draft spec: shared licence adapter for gateway and hub
 
-Status: DRAFT for the orchestrator's decision. No code until confirmed. Builds on
+Status: implemented in licensing 0.7.0 (decisions below). Builds on
 `checkLicense`, `walkKeyChain` and `parseKeySetsResponse` (licensing 0.6.1).
 
 ## Today
@@ -44,11 +44,19 @@ persistence engine, and what "close" does to the tenant.
 product, clientId, installationId? })` returning `check(): Promise<{ outcome, decision }>`. The transport is the
 product's fetch-like function returning `{ status, headers, text }`, so the adapter never imports `fetch`.
 
-## Open questions for the orchestrator
+## Decisions (technical, taken 2026-12-22)
 
-1. Subpath of `@platform/licensing` or a new `@platform/licence-client` package (a new package means a new tarball per product).
-2. Should the adapter also call `GET /v1/license` and the heartbeat, or only the signed check and keys (recommended: only these two for now).
-3. Who owns `Retry-After` handling: adapter returns it, product schedules.
+1. **Subpath of `@platform/licensing`** (`@platform/licensing/adapter`), not a new package. Same tarball, one version
+   line, one `releases.json` entry, and the adapter is useless without the check it wraps. Shipped as 0.7.0.
+2. **Only the signed check and the key chain.** No `GET /v1/license`, no heartbeat: those are the installation API
+   with request signing, different in the two products, and not part of what the two copies share today.
+3. **The adapter returns `retryAfterMs`, the product schedules.** `LicenceBackoff` carries it (null when the server
+   did not say, capped at 24 h); timing and retries stay in the product's scheduler.
+
+Owner decisions needed: none. Nothing here changes what a client sees. `decide()` only says grant, close or hold;
+what `close` does (hard lock now, or after a grace period) is each product's existing behaviour and stays out of
+scope. If the owner wants a different `close` policy (for example grace before closing), that is a product change
+and a separate decision.
 
 ## Test plan
 

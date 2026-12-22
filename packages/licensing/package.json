@@ -1,6 +1,6 @@
 {
   "name": "@platform/licensing",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",
@@ -24,6 +24,16 @@
       "require": {
         "types": "./dist/contract.d.cts",
         "default": "./dist/contract.cjs"
+      }
+    },
+    "./adapter": {
+      "import": {
+        "types": "./dist/adapter.d.ts",
+        "default": "./dist/adapter.js"
+      },
+      "require": {
+        "types": "./dist/adapter.d.cts",
+        "default": "./dist/adapter.cjs"
       }
     }
   },
