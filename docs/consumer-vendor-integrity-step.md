@@ -5,14 +5,13 @@ Proposal, to be added by the owner of each product repo (POS, Admin Panel, Hotel
 kit released (`releases.json`). It needs no install and no secret, and it is pinned to one commit of the kit, so it
 does not move when the kit's master does.
 
-Replace `KIT_SHA` with the kit commit named in the hand-over message (a commit that contains `tools/check-vendored-licensing.mjs`
-with `--ref` support and a `releases.json` that lists every licensing version the repo vendors). When the repo moves to a new
-licensing version, bump `KIT_SHA` in the same PR.
+`KIT_SHA` below is the kit commit that added `--ref` and lists licensing up to 0.6.1 (`releases.json`). A repo that vendors a
+newer licensing version uses a later kit commit whose `releases.json` lists it, and bumps `KIT_SHA` in the same PR.
 
 ```yaml
       - name: Vendor integrity (platform-licensing matches the kit release)
         env:
-          KIT_SHA: 0000000000000000000000000000000000000000   # kit commit, 40 hex characters
+          KIT_SHA: eb18a1ed2438003acb70f1f71e3924596b06a502   # kit commit with --ref support and releases.json up to 0.6.1
         run: |
           set -euo pipefail
           curl -fsSL "https://raw.githubusercontent.com/AldinAga/Platform-Kit-Claude/${KIT_SHA}/tools/check-vendored-licensing.mjs" -o "$RUNNER_TEMP/check-vendored-licensing.mjs"
