@@ -45,6 +45,8 @@ export interface KeySetVectorCase {
   name: string;
   trusted: KeySet;
   signed: unknown;
+  /** When present, the clock passed as the third argument of acceptKeySet; absent: no clock (no expiry check). */
+  now?: string;
   expect: KeySetVectorExpect;
 }
 
@@ -277,8 +279,8 @@ export function buildKeySetVectors(): KeySetVectorFile {
   const raw = (payload: unknown, signer = k1.signer) => signPayload(payload, signer);
 
   const cases: KeySetVectorCase[] = [];
-  const add = (name: string, signed: unknown, expect: KeySetVectorExpect, trusted = ROOT) =>
-    cases.push({ name, trusted, signed, expect });
+  const add = (name: string, signed: unknown, expect: KeySetVectorExpect, trusted = ROOT, now?: string) =>
+    cases.push(now === undefined ? { name, trusted, signed, expect } : { name, trusted, signed, now, expect });
 
   const accepted = signKeySet(rotation, k1.signer);
   add('accept', accepted, { ok: true, key_set: { issued_at: ISSUED, keys: rotation.keys } });
@@ -322,10 +324,25 @@ export function buildKeySetVectors(): KeySetVectorFile {
   // A correctly signed payload claiming to be a licence must never become trust.
   add('wrong_type', raw({ ...rotation, type: 'license' }), { ok: false, reason: 'bad_format' });
 
+  // Optional expires_at of a set (end of its trust, exclusive). Checked only when the caller gives a clock.
+  const EXPIRES = '2026-11-10T00:00:00Z';
+  const expiring = signKeySet({ ...rotation, expires_at: EXPIRES }, k1.signer);
+  add('accept_with_expires_at', expiring, { ok: true, key_set: { issued_at: ISSUED, keys: rotation.keys, expires_at: EXPIRES } });
+  add('expires_at_ignored_without_clock', signKeySet({ ...rotation, expires_at: '2026-10-11T00:00:00Z' }, k1.signer), { ok: true, key_set: { issued_at: ISSUED, keys: rotation.keys, expires_at: '2026-10-11T00:00:00Z' } });
+  add('accept_one_ms_before_expires_at', expiring, { ok: true, key_set: { issued_at: ISSUED, keys: rotation.keys, expires_at: EXPIRES } }, ROOT, '2026-11-09T23:59:59.999Z');
+  add('expired_at_expires_at', expiring, { ok: false, reason: 'expired_keyset' }, ROOT, EXPIRES);
+  add('expired_long_after', expiring, { ok: false, reason: 'expired_keyset' }, ROOT, '2027-06-01T00:00:00Z');
+  add('expires_at_equals_issued_at', raw({ ...rotation, expires_at: ISSUED }), { ok: false, reason: 'bad_format' });
+  add('expires_at_before_issued_at', raw({ ...rotation, expires_at: '2026-10-09T00:00:00Z' }), { ok: false, reason: 'bad_format' });
+  add('expires_at_not_a_timestamp', raw({ ...rotation, expires_at: 'next week' }), { ok: false, reason: 'bad_format' });
+  add('expires_at_null', raw({ ...rotation, expires_at: null }), { ok: false, reason: 'bad_format' });
+  // An expired TRUSTED set still accepts its successor: otherwise an expired set could never be replaced.
+  add('expired_trusted_set_accepts_successor', accepted, { ok: true, key_set: { issued_at: ISSUED, keys: rotation.keys } }, { ...ROOT, expires_at: '2026-02-01T00:00:00Z' }, '2026-10-10T00:00:00Z');
+
   // Same rule as the licence vectors: refuse to publish an expectation the
   // reference implementation disagrees with.
   for (const c of cases) {
-    const r = acceptKeySet(c.signed, c.trusted);
+    const r = acceptKeySet(c.signed, c.trusted, c.now === undefined ? undefined : new Date(c.now));
     const expected = c.expect.ok
       ? { ok: true, keySet: c.expect.key_set }
       : { ok: false, reason: c.expect.reason };

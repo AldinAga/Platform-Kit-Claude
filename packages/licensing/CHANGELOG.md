@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (next minor, not published)
+
+Optional `expires_at` on a key set (`KeySet`, `KeySetPayload`, part of the signed bytes). Sets without it behave exactly as before.
+
+- `acceptKeySet(signed, trusted, now?)`: with a clock, a set whose `expires_at` has been reached is refused as `expired_keyset` (after the signature check). Without a clock nothing is enforced, so a chain can be walked old to new. The trusted set's own expiry is never consulted: an expired set can still accept its successor.
+- `evaluateLicense` returns `INVALID` / `expired_keyset`, and `verifySignedLicenseCheck` returns `expired_keyset`, once `now` reaches the trusted set's `expires_at` (a malformed stored value counts as expired).
+- `checkLicense` treats `expired_keyset` like `unknown_key`: it fetches the key chain and retries once. The adapter holds with an alarm; no alarm when the key source itself failed (`detail: 'fetch_failed'`).
+- Recommended term for the publisher: about 400 days after `issued_at` (the owner rotates the signing key yearly or on suspicion, by hand), with an alarm 30 days before `expires_at` at the hub; a set that is not renewed in time puts every client on the new version into hold.
+- A set whose `expires_at` is not a UTC timestamp after `issued_at` is `bad_format` (and `signKeySet` throws).
+- Vectors: `keyset-v1.json` gains cases with an optional `now` field (a runner that ignores `now` fails those cases, so runners must pass it as the third argument).
+
 ## 0.7.1
 
 First release of `@platform/licensing/adapter` meant for products (0.7.0 was never adopted; keep it out of new work).

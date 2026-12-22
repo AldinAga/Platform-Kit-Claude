@@ -411,14 +411,19 @@ different bytes and gets `bad_signature` for a valid licence.
 }
 ```
 
-For each case, run `acceptKeySet(signed, trusted)` (section 5.1). When
+For each case, run `acceptKeySet(signed, trusted)` (section 5.1), or `acceptKeySet(signed, trusted, now)` when the case has a `now` field (a UTC timestamp). When
 `expect.ok` is `true` the result MUST be acceptance with exactly `expect.key_set`;
 otherwise it MUST be rejection with exactly `expect.reason`. Each case carries its
 own `trusted` set. The cases cover acceptance, an untrusted signer, a retiring
 signer (rule 4), a tampered payload, an empty set, a duplicate `key_id`, a reversed
 window, replay at an equal and at an older `issued_at` (rule 6), and a correctly
-signed payload whose `type` is `"license"`. Every rejection reason appears at least
-once.
+signed payload whose `type` is `"license"`. A set may carry an optional `expires_at` (UTC, after
+`issued_at`, exclusive end of its trust). It is enforced only when a clock is given: with `now` at or after
+`expires_at` the result is `expired_keyset`; the signature is checked first, and the TRUSTED set's own
+`expires_at` is never consulted, so an expired set can still accept its successor. The verifiers
+(`evaluateLicense`, `verifySignedLicenseCheck`) refuse with `expired_keyset` once `now` reaches the trusted
+set's `expires_at`. A publisher should give a set about 400 days (the key is rotated yearly or on suspicion) and raise an
+alarm 30 days before `expires_at`; a set not renewed in time puts every client that checks it into hold. Every rejection reason appears at least once.
 
 ### The vector keys
 

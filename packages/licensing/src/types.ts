@@ -52,6 +52,8 @@ export interface PublicKeyEntry {
 export interface KeySet {
   issued_at: string;
   keys: PublicKeyEntry[];
+  /** Optional end of this set's trust (UTC). From then on a licence or check answer is refused as `expired_keyset` until a newer set is accepted. Absent: no expiry, as before. */
+  expires_at?: string;
 }
 
 export interface KeySetPayload {
@@ -59,6 +61,8 @@ export interface KeySetPayload {
   type: 'keyset';
   issued_at: string;
   keys: PublicKeyEntry[];
+  /** See KeySet.expires_at. Part of the signed bytes. */
+  expires_at?: string;
 }
 
 export interface SignedKeySet {

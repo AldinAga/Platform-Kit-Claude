@@ -1,4 +1,4 @@
-import { findKey } from './keyset.js';
+import { findKey, keySetExpired } from './keyset.js';
 import { verifyPayloadSignature } from './signing.js';
 import { parseUtc } from './timestamp.js';
 import type { KeySet, LicensePayload } from './types.js';
@@ -8,6 +8,7 @@ export type LicenseState = 'VALID' | 'GRACE' | 'EXPIRED' | 'INVALID';
 export type InvalidReason =
   | 'bad_format'
   | 'unknown_key'
+  | 'expired_keyset'
   | 'bad_signature'
   | 'wrong_installation'
   | 'stale_revision'
@@ -90,6 +91,9 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
   }
   if (licensePayloadProblem(envelope.payload) !== null) return invalid('bad_format');
   const payload = envelope.payload as LicensePayload;
+
+  // 1b. A trusted key set past its own end is not trust any more: refetch a newer one.
+  if (keySetExpired(keySet, nowMs)) return invalid('expired_keyset');
 
   // 2. Key active at the moment of issue.
   const issuedMs = parseUtc(payload.issued_at);

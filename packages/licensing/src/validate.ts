@@ -104,6 +104,12 @@ export function keySetPayloadProblem(v: unknown): string | null {
   if (typeof v.issued_at !== 'string' || Number.isNaN(parseUtc(v.issued_at))) {
     return 'payload.issued_at is not a UTC timestamp';
   }
+  if (v.expires_at !== undefined) {
+    // Written as a positive: a non-string or unparsable value (NaN) fails the comparison.
+    if (!(typeof v.expires_at === 'string' && parseUtc(v.expires_at) > parseUtc(v.issued_at))) {
+      return 'payload.expires_at is not a UTC timestamp after issued_at';
+    }
+  }
   if (!Array.isArray(v.keys)) return 'payload.keys is not an array';
   for (let i = 0; i < v.keys.length; i++) {
     const problem = keyEntryProblem(v.keys[i], i);

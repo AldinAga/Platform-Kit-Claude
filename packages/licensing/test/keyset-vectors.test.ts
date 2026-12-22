@@ -13,7 +13,7 @@ describe('key-set test vectors', () => {
   });
 
   it.each(file.cases)('$name', (c) => {
-    const r = acceptKeySet(c.signed, c.trusted);
+    const r = acceptKeySet(c.signed, c.trusted, c.now === undefined ? undefined : new Date(c.now));
     if (c.expect.ok) {
       expect(r).toEqual({ ok: true, keySet: c.expect.key_set });
     } else {
@@ -26,6 +26,7 @@ describe('key-set test vectors', () => {
     expect([...outcomes].sort()).toEqual([
       'bad_format',
       'bad_signature',
+      'expired_keyset',
       'ok',
       'stale_keyset',
       'unknown_key',
@@ -46,6 +47,16 @@ describe('key-set test vectors', () => {
       'replay_same_issued_at',
       'replay_older_issued_at',
       'wrong_type',
+      'accept_with_expires_at',
+      'expires_at_ignored_without_clock',
+      'accept_one_ms_before_expires_at',
+      'expired_at_expires_at',
+      'expired_long_after',
+      'expires_at_equals_issued_at',
+      'expires_at_before_issued_at',
+      'expires_at_not_a_timestamp',
+      'expires_at_null',
+      'expired_trusted_set_accepts_successor',
     ]);
   });
 });
