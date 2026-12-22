@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.9.1
 
-- Adapter: memory updates of one store are serialised and each one's timeout starts when it starts. Limits: a timed-out update is not cancelled and may still finish while the next runs, so "never two at once" holds only while updates answer within `storeTimeoutMs`; with `storeTimeoutMs: null` a stuck update blocks the queue for good, so at most 8 wait and the rest are dropped with an `onMemoryError` (`memory store update queue is full`), and `flushMemory()` then never resolves. `check()` still returns before the write, so a short-lived process must `await checker.flushMemory()` before it exits, or the lowering is lost. The timeout message now reads `memory store update timed out`.
+- Adapter: memory updates of one store are serialised and each one's timeout starts when it starts. Limits: a timed-out update is not cancelled and may still finish while the next runs, so "never two at once" holds only while updates answer within `storeTimeoutMs`; with `storeTimeoutMs: null` a stuck update blocks the queue for good, so at most 8 are in the queue (1 running and 7 waiting) and the rest are dropped with an `onMemoryError` (`memory store update queue is full`), and `flushMemory()` then never resolves. `check()` still returns before the write, so a short-lived process must `await checker.flushMemory()` before it exits, or the lowering is lost. The timeout message now reads `memory store update timed out`.
 
 ## 0.9.0
 

@@ -237,6 +237,18 @@ describe('createLicenceChecker', () => {
       expect(done).toEqual([1, 2, 3]);
       expect(seen).toEqual([]);
     });
+    it('the queue count goes down when an update finishes: 9 successive checks on one store are all applied', async () => {
+      const seen: unknown[] = [];
+      let calls = 0;
+      const ms = { update: () => { calls++; } };
+      const checker = make2(centre({}).transport, ms, { onMemoryError: (e: unknown) => seen.push(e) });
+      for (let i = 0; i < 9; i++) {
+        await checker.check();
+        await checker.flushMemory();
+      }
+      expect(seen).toEqual([]);
+      expect(calls).toBe(9);
+    });
     it('with no timeout a stuck update blocks the queue: at most 8 wait, the rest are dropped with an error', async () => {
       const seen: { message: string }[] = [];
       const ms = { update: () => new Promise<void>(() => undefined) };
