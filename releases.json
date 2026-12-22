@@ -18,5 +18,8 @@
   },
   "platform-onboarding": {
     "0.1.0": "sha512-yEeR6OaHdkYqd6/zHUwwqbSDSqMj/Zq2e5J95uK32ZBC1vBYnMcRVt5C5GF1AeAR3OYYwUwiuBuN2iJFuca4sA=="
+  },
+  "platform-legal-ids-rs": {
+    "0.1.0": "sha512-A9IpRCAeuabiQKhe9U4wdhEpYuYfse8n4LE3epDOUhf6CRnN7wJQ7oKXrJJ76Hc8hsgHp3iT2VcpSLp3/r8K4w=="
   }
 }
