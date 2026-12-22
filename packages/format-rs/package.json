@@ -1,0 +1,42 @@
+{
+  "name": "@platform/format-rs",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./vectors/format-v1.json": "./vectors/format-v1.json"
+  },
+  "files": [
+    "dist",
+    "vectors"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "node ../../scripts/guard-registry.mjs && pnpm run build && pnpm run test"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "tsup": "^8.2.0",
+    "typescript": "^5.5.3",
+    "vitest": "^2.0.0"
+  },
+  "description": "Serbian formatting: RSD amounts (explicit din. or RSD symbol), strict amount input, dates in Europe/Belgrade, plurals and payment labels, with shared test vectors.",
+  "author": "Ald1n <https://ald1n.com>"
+}

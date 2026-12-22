@@ -22,6 +22,7 @@ packages:
 | --- | --- | --- | --- |
 | `@platform/licensing` | 0.7.1 | `.`, `./contract`, `./adapter` | `packages/licensing/SPEC.md` |
 | `@platform/money` | 0.3.0 | `.` | none |
+| `@platform/format-rs` | 0.1.0 | `.`, `./vectors/format-v1.json` | `packages/format-rs/README.md` |
 | `@platform/legal-ids-rs` | 0.1.0 | `.`, `./vectors/legal-ids-v1.json` | `packages/legal-ids-rs/README.md` |
 | `@platform/onboarding` | 0.1.0 | `.`, `./pairing`, `./pairing/node`, `./pairing/conformance`, `./steps`, `./steps/conformance` | `packages/onboarding/SPEC.md` |
 | `@platform/fiscal-rs` | 0.1.2 | `.`, `./pfr`, `./mock`, `./vectors/pfr-v1.json` | `packages/fiscal-rs/SPEC.md` |
