@@ -38,6 +38,12 @@ describe('beyond the vectors', () => {
       for (const symbol of ['din.', 'RSD'] as const) expect(parseRsdInput(formatRsd(minor, { symbol }))).toBe(minor);
     }
   });
+  it('refuses dates it would read differently per host or era', () => {
+    for (const bad of v.datesRefused) expect(() => formatDate(bad)).toThrow();
+    for (const bad of v.datesRefused) expect(() => formatDateTime(bad)).toThrow();
+    expect(formatDate('2026-11-03T10:00:00+01:00')).toBe('03.11.2026.');
+    expect(formatDate('2026-11-03T23:30:00-05:00')).toBe('04.11.2026.');
+  });
   it('an invalid date throws', () => {
     expect(() => formatDate('nope')).toThrow(RangeError);
     expect(() => formatDateTime(NaN)).toThrow(RangeError);

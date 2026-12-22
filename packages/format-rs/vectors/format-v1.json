@@ -390,6 +390,46 @@
     {
       "input": "1234,50\n",
       "output": 123450
+    },
+    {
+      "input": "1234,50\ndin.",
+      "output": null
+    },
+    {
+      "input": "1234,50\tRSD",
+      "output": null
+    },
+    {
+      "input": "1234,50  din.",
+      "output": null
+    },
+    {
+      "input": "0.001",
+      "output": null
+    },
+    {
+      "input": "0.500",
+      "output": null
+    },
+    {
+      "input": "01.234",
+      "output": null
+    },
+    {
+      "input": "000.001",
+      "output": null
+    },
+    {
+      "input": "007",
+      "output": null
+    },
+    {
+      "input": "00",
+      "output": null
+    },
+    {
+      "input": "1.234,50 din.",
+      "output": 123450
     }
   ],
   "dates": [
@@ -571,13 +611,33 @@
       "form": "other"
     },
     {
+      "n": 1.1,
+      "form": "other"
+    },
+    {
       "n": 1.5,
+      "form": "other"
+    },
+    {
+      "n": 2.2,
       "form": "other"
     },
     {
       "n": 2.5,
       "form": "other"
     }
+  ],
+  "datesRefused": [
+    "2026-11-03T10:00:00",
+    "2026-11-03",
+    "nope",
+    "",
+    "0999-06-01T12:00:00Z",
+    "3000-01-01T00:00:00Z",
+    "1800-01-01T12:00:00Z",
+    null,
+    null,
+    {}
   ],
   "paymentLabels": [
     {

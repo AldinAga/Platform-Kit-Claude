@@ -30,7 +30,7 @@ const instants = [
 ];
 const one = new Set([1, 21, 31, 101, 121, 1001]);
 const few = new Set([2, 3, 4, 22, 23, 24, 32, 102, 103, 104, 1002]);
-const plurals = [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 24, 25, 100, 101, 102, 111, 112, 114, 121, 1001, 1011, -1, -2, -5, 1.5, 2.5].map((n) => ({ n, form: one.has(Math.abs(n)) ? 'one' : few.has(Math.abs(n)) ? 'few' : 'other' }));
+const plurals = [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 24, 25, 100, 101, 102, 111, 112, 114, 121, 1001, 1011, -1, -2, -5, 1.1, 1.5, 2.2, 2.5].map((n) => ({ n, form: one.has(Math.abs(n)) ? 'one' : few.has(Math.abs(n)) ? 'few' : 'other' }));
 
 const parse = [
   ['1234', 123400], ['1234,5', 123450], ['1234,50', 123450], ['1.234,50', 123450], ['1.234', 123400], ['0', 0], ['0,01', 1], ['0,5', 50],
@@ -38,8 +38,9 @@ const parse = [
   ['1234,50RSD', 123450], ['  1234,50  ', 123450], ['1234,50\u00a0din.', 123450], ['90.071.992.547.409,91', 9007199254740991],
   ['1234.50', null], ['1.23', null], ['12.34.567', null], ['1,234.50', null], ['1234,567', null], ['1234,', null], [',50', null], ['', null], ['   ', null],
   ['+5', null], ['--5', null], ['5-', null], ['1 234,50', null], ['abc', null], ['1234,50 EUR', null], ['1234,50 €', null], ['1e3', null], ['0x10', null], ['١٢٣', null],
-  ['90.071.992.547.409,92', null], ['9007199254740993', null], ['1234,50\n', 123450 ],
+  ['90.071.992.547.409,92', null], ['9007199254740993', null], ['1234,50\n', 123450 ], ['1234,50\ndin.', null], ['1234,50\tRSD', null], ['1234,50  din.', null], ['0.001', null], ['0.500', null], ['01.234', null], ['000.001', null], ['007', null], ['00', null], ['1.234,50 din.', 123450],
 ];
+const datesRefused = ['2026-11-03T10:00:00', '2026-11-03', 'nope', '', '0999-06-01T12:00:00Z', '3000-01-01T00:00:00Z', '1800-01-01T12:00:00Z', null, undefined, {}];
 const payments = [['cash', 'Gotovina'], ['card', 'Kartica'], ['voucher', 'Vaučer'], ['transfer', 'Virman'], ['card_link', 'Link za plaćanje'], ['ips_qr', 'IPS QR'], ['advance', 'Avans'], ['company_account', 'Na račun firme'], ['bank_transfer', null], ['other', null], ['CASH', null], ['bitcoin', null], ['', null], ['toString', null], ['__proto__', null], ['constructor', null]];
 const vectors = {
   version: 1,
@@ -49,6 +50,7 @@ const vectors = {
   parseRsdInput: parse.map(([input, output]) => ({ input, output })),
   dates: instants.map((iso) => ({ iso, ...belgrade(iso) })),
   plurals,
+  datesRefused,
   paymentLabels: payments.map(([method, label]) => ({ method, label })),
 };
 writeFileSync(new URL('../vectors/format-v1.json', import.meta.url), JSON.stringify(vectors, null, 2) + '\n');
