@@ -242,14 +242,17 @@ describe('rounding is symmetric around zero (a storno cancels the original)', ()
     const table: Array<[number, number, number, number]> = [
       [5, 1, 10, 1], [-5, 1, 10, -1], [5, -1, 10, -1], [-5, -1, 10, 1], [5, 1, -10, -1], [4, 1, 10, 0], [-4, 1, 10, 0],
       [1, 2000, 10000, 0], [3, 2000, 10000, 1], [100, 2000, 10000, 20], [7, 1, 2, 4], [-7, 1, 2, -4], [0, 5, 3, 0],
-      [9007199254740, 1000, 1000, 9007199254740], // product beyond 2^53 is fine in BigInt, result fits
+      [-5, -1, -10, -1], [-5, 1, -10, 1], [0, 0, -3, 0], [5, 0, -3, 0], [-3, 20, -120, 1],
     ];
     for (const [minor, n, d, want] of table) expect(Object.is(mulDivRound(m(minor), n, d).amount_minor, want)).toBe(true);
     expect(() => mulDivRound(m(1), 1, 0)).toThrow(MoneyError);
     expect(() => mulDivRound(m(1), 1.5, 2)).toThrow(/safe integers/);
     expect(() => mulDivRound(m(1), 2 ** 60, 1)).toThrow(/safe integers/); // an integer, but not a safe one
     expect(() => mulDivRound(m(1), 1, 2 ** 60)).toThrow(/safe integers/);
-    expect(() => mulDivRound(m(Number.MAX_SAFE_INTEGER), 3, 1)).toThrow(); // result beyond 2^53
+    expect(() => mulDivRound(m(Number.MAX_SAFE_INTEGER), 3, 1)).toThrow(MoneyError); // result beyond 2^53
+    // the product 9007199254740991 x 5 = 45035996273704955 is beyond 2^53: a float gives ...952 and then 9007199254740990
+    expect(mulDivRound(m(9007199254740991), 5, 5).amount_minor).toBe(9007199254740991);
+    expect(mulDivRound(m(-9007199254740991), 5, 5).amount_minor).toBe(-9007199254740991);
   });
 
   it('divide: exact halves with divisors 2, 4, 5, 8, both signs', () => {
