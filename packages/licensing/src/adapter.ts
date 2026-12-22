@@ -36,11 +36,34 @@ export class LicenceBackoff extends Error {
   }
 }
 
+export interface SafeCause {
+  name: string;
+  message: string;
+  code?: string | number;
+  /** One level of `cause` (for example `fetch failed` caused by ECONNREFUSED), sanitised the same way. */
+  cause?: SafeCause;
+}
+
+/** Only name, message and code of an error: nothing a client library attached (config, headers, response). */
+export function safeCause(e: unknown, depth = 1): SafeCause {
+  if (typeof e !== 'object' || e === null) return { name: typeof e, message: String(e).slice(0, 200) };
+  const r = e as { name?: unknown; message?: unknown; code?: unknown };
+  const out: SafeCause = { name: typeof r.name === 'string' ? r.name : 'Error', message: typeof r.message === 'string' ? r.message.slice(0, 500) : '' };
+  if (typeof r.code === 'string' || typeof r.code === 'number') out.code = r.code;
+  const inner = (e as { cause?: unknown }).cause;
+  if (depth > 0 && inner !== undefined && inner !== null) out.cause = safeCause(inner, depth - 1);
+  return out;
+}
+
 /** No answer to trust (network, timeout, 5xx, a body that is not JSON): "I don't know". */
 export class LicenceUnavailable extends Error {
   readonly licenceError = 'unavailable' as const;
+  /**
+   * `cause` is reduced to `{ name, message, code }`: a raw HTTP client error carries the request config, headers
+   * and so the Authorization token, and this object goes to logs.
+   */
   constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options);
+    super(message, options?.cause === undefined ? undefined : { cause: safeCause(options.cause) });
     this.name = 'LicenceUnavailable';
   }
 }
@@ -105,12 +128,13 @@ export function classifyResponse(res: TransportResponse, now?: Date): unknown {
 /**
  * Where the trusted key set lives. The pinned root is the product's config and the first `load`.
  * `save` is a compare-and-save: it MUST write only if the stored set still has `expectedIssuedAt`, and
- * return `false` when it does not (another process won). A store that returns nothing is taken to have
- * saved, which is only safe with a single process (saveIfNewer serialises calls per store object).
+ * return `false` when it does not (another process won). A store shared by processes or wrappers MUST do the
+ * comparison for real; a single-process store may return `true` after a plain write (calls on one store object are
+ * serialised by saveKeySet).
  */
 export interface KeyStore {
   load(): KeySet | Promise<KeySet>;
-  save(next: KeySet, expectedIssuedAt: string): boolean | void | Promise<boolean | void>;
+  save(next: KeySet, expectedIssuedAt: string): boolean | Promise<boolean>;
 }
 
 const chains = new WeakMap<KeyStore, Promise<unknown>>();
@@ -146,8 +170,9 @@ function withTimeout<T>(work: T | Promise<T>, timeoutMs: number | undefined, wha
  * A lost race reloads and tries again, at most 3 times.
  *
  * `timeoutMs` (an integer in [1, 2^31-1]; omit for none) bounds each load and save, and the whole call, including the
- * wait behind earlier calls, at timeoutMs x 2 x 3: worst case 90 s with the checker's default 15 s. A store call that
- * never settles blocks the later calls on that store object (they time out) until the process is restarted: fix the store.
+ * wait behind earlier calls, at timeoutMs x 6 (3 attempts, a load and a save each). A store call that never settles
+ * blocks the later calls on that store object, and the queue grows while it is stuck, until the process restarts:
+ * fix the store. `check()` does not wait for this: it decides first and waits for the save at most one timeout.
  */
 export function saveKeySet(store: KeyStore, next: KeySet, options: { timeoutMs?: number } = {}): Promise<SaveStatus> {
   const timeoutMs = options.timeoutMs === undefined ? undefined : timerMs(options.timeoutMs, 15_000);
@@ -163,7 +188,7 @@ export function saveKeySet(store: KeyStore, next: KeySet, options: { timeoutMs?:
       if (cancelled) throw new Error('key store save cancelled: it waited too long behind another call');
       const held = await guard(() => store.load(), 'load');
       if (!(parseUtc(next.issued_at) > parseUtc(held.issued_at))) return 'not_newer';
-      if ((await guard(() => store.save(next, held.issued_at), 'save')) !== false) return 'saved';
+      if ((await guard(() => store.save(next, held.issued_at), 'save')) === true) return 'saved'; // only an explicit true: undefined (a store that forgot to answer) is a loud lost_race
     }
     return 'lost_race';
   };
@@ -232,7 +257,7 @@ export function decideError(error: unknown): LicenceDecision {
       // Clamped again here: a branded object from another copy (or forged) is not trusted to be in range.
       return { action: 'hold', alarm: false, retryAfterMs: clampWait((error as { retryAfterMs?: unknown }).retryAfterMs) };
     }
-    return error.cause === undefined ? { action: 'hold', alarm: false } : { action: 'hold', alarm: false, cause: error.cause };
+    return error.cause === undefined ? { action: 'hold', alarm: false } : { action: 'hold', alarm: false, cause: safeCause(error.cause) }; // also for a branded error built elsewhere
   }
   throw error; // not ours: a bug, not an outage
 }
@@ -249,7 +274,11 @@ export interface LicenceCheckerOptions {
   installationId?: string | null;
   now?: () => Date;
   skewMs?: number;
-  /** Bounds each key store load and save, in ms: an integer in [1, 2^31-1], default 15000 (NaN gives the default); `null` switches it off. */
+  /**
+   * Bounds each key store load and `check()`'s wait for the save, in ms: an integer in [1, 2^31-1], default 15000
+   * (anything else gives the default); `null` switches it off, and with it the guarantee that a stuck store cannot delay a decision.
+   * Worst case to a decision: one load plus one save wait, so 2 x timeout, plus the transport.
+   */
   storeTimeoutMs?: number | null;
   /** After this many consecutive outages (an integer from 1, default 3; NaN gives the default) `checker.decideError` and `check()` raise the alarm. */
   alarmAfterUnavailable?: number;
@@ -329,23 +358,27 @@ export function createLicenceChecker(options: LicenceCheckerOptions): LicenceChe
         now: options.now,
         skewMs: options.skewMs,
       });
-      let saveError: unknown;
-      if (outcome.keySet !== held) {
-        try {
-          const status = await saveKeySet(options.keyStore, outcome.keySet, { timeoutMs: storeTimeoutMs });
-          if (status === 'lost_race') saveError = Object.assign(new Error('save_lost_race'), { code: 'save_lost_race' });
-        } catch (e) {
-          saveError = e;
-        }
-      }
+      // The decision never depends on the save, so it is made first and the save is waited for at most one
+      // timeout (a stuck store chain cannot delay a `close`; the save carries on in the background).
       let decision = decide(outcome);
       if (keyError !== undefined && outcome.state === 'rejected' && outcome.detail === 'fetch_failed') {
         decision = track(keyError); // a bug in the key fetch is thrown, not swallowed
       } else if (outcome.state === 'outage') {
         // The centre answered that it cannot tell (result error): hold, and raise the alarm when it keeps saying so.
-        decision = track(new LicenceUnavailable('licence server reports an error result'));
+        decision = track(new LicenceUnavailable('licence server reports an error result', { cause: { name: 'ServerError', message: 'signed result: error' } }));
       } else {
         outages = 0;
+      }
+      let saveError: unknown;
+      if (outcome.keySet !== held) {
+        try {
+          const saving = saveKeySet(options.keyStore, outcome.keySet, { timeoutMs: storeTimeoutMs });
+          saving.catch(() => undefined); // a save abandoned by the outer wait must not become an unhandled rejection
+          const status = await withTimeout(saving, storeTimeoutMs, 'save (outer)');
+          if (status === 'lost_race') saveError = Object.assign(new Error('save_lost_race'), { code: 'save_lost_race' });
+        } catch (e) {
+          saveError = safeCause(e); // a store error may carry credentials or paths: name, message and code only
+        }
       }
       return saveError === undefined ? { outcome, decision } : { outcome, decision, saveError };
     },

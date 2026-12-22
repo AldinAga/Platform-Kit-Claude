@@ -12,6 +12,8 @@ import {
   parseRetryAfter,
   saveIfNewer,
   saveKeySet,
+  safeCause,
+  type SafeCause,
   type KeyStore,
   type TransportResponse,
 } from './adapter.js';
@@ -100,7 +102,7 @@ describe('KeyStore', () => {
 
   it('works with an async store', async () => {
     let held = root;
-    const store: KeyStore = { load: async () => held, save: async (n) => void (held = n) };
+    const store: KeyStore = { load: async () => held, save: async (n) => ((held = n), true) };
     expect(await saveIfNewer(store, next)).toBe(true);
     expect(held).toBe(next);
   });
@@ -190,7 +192,7 @@ describe('createLicenceChecker', () => {
     const newer: KeySet = { issued_at: '2026-12-20T00:00:00Z', keys: next.keys };
     let held = root;
     // Another check stores `newer` while this one is following the rotation to `next`.
-    const keyStore: KeyStore = { load: () => held, save: (n) => void (held = n) };
+    const keyStore: KeyStore = { load: () => held, save: (n) => ((held = n), true) };
     const c = centre({}, s2, [set2]);
     const racing = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) => {
       const res = await c.transport(req);
@@ -221,7 +223,7 @@ describe('createLicenceChecker', () => {
     };
     const e = await make(down).checker.check().catch((x: unknown) => x);
     expect(e).toBeInstanceOf(LicenceUnavailable);
-    expect(decideError(e)).toMatchObject({ action: 'hold', alarm: false, cause: expect.any(TypeError) });
+    expect(decideError(e)).toMatchObject({ action: 'hold', alarm: false, cause: { name: 'TypeError', message: 'fetch failed' } });
   });
 
   it('key fetch failures keep their class: 401/403 alarm, 429 carries retryAfterMs, 5xx plain hold', async () => {
@@ -300,7 +302,7 @@ describe('saveIfNewer under a race', () => {
         await new Promise((r) => setTimeout(r, 15));
         return seen;
       },
-      save: (n) => void (held = n), // no expected-value check
+      save: (n) => ((held = n), true), // no expected-value check
     };
     const [a, b] = await Promise.all([saveIfNewer(store, A), saveIfNewer(store, B)]);
     expect([a, b]).toEqual([true, false]);
@@ -329,7 +331,7 @@ describe('saveIfNewer under a race', () => {
   it('a failing save does not block later saves on the same store', async () => {
     let fail = true;
     let held = root;
-    const store: KeyStore = { load: () => held, save: (n) => { if (fail) throw new Error('x'); held = n; } };
+    const store: KeyStore = { load: () => held, save: (n) => { if (fail) throw new Error('x'); held = n; return true; } };
     await expect(saveIfNewer(store, A)).rejects.toThrow('x');
     fail = false;
     expect(await saveIfNewer(store, A)).toBe(true);
@@ -430,11 +432,11 @@ describe('compare-and-save, exhaustively', () => {
     const checker = createLicenceChecker({ transport: centre2(), keyStore: hung, product: 'hotel', clientId: 'c-1', now: () => now, storeTimeoutMs: 20 });
     const e = await checker.check().catch((x: unknown) => x);
     expect(e).toBeInstanceOf(LicenceUnavailable);
-    expect(((e as LicenceUnavailable).cause as Error).message).toMatch(/timed out/);
+    expect(((e as LicenceUnavailable).cause as { message: string }).message).toMatch(/timed out/);
     // the decision, not just a refusal: a hold with the cause
     expect(checker.decideError(e)).toMatchObject({ action: 'hold', alarm: false });
     const thrown = createLicenceChecker({ transport: centre2(), keyStore: { load: () => { throw new Error('disk'); }, save: () => true }, product: 'hotel', clientId: 'c-1', now: () => now });
-    expect(thrown.decideError(await thrown.check().catch((x: unknown) => x))).toMatchObject({ action: 'hold', cause: expect.any(Error) });
+    expect(thrown.decideError(await thrown.check().catch((x: unknown) => x))).toMatchObject({ action: 'hold', cause: { name: 'Error', message: 'disk' } });
   });
 
   it('a store without CAS: a save that outlives its timeout cannot land after a newer one', async () => {
@@ -445,10 +447,10 @@ describe('compare-and-save, exhaustively', () => {
       load: () => held,
       save: async (n) => {
         const mine = ++calls;
-        if (mine === 1) await new Promise((r) => setTimeout(r, 80)); // first save hangs past the timeout
+        if (mine === 1) await new Promise((r) => setTimeout(r, 60)); // first save hangs past the timeout
         held = n;
         log.push(n === A ? 'A' : 'B');
-        return undefined;
+        return true;
       },
     };
     const first = saveKeySet(store, B, { timeoutMs: 20 }).catch((e: Error) => e.message);
@@ -529,7 +531,7 @@ describe('wait values and causes', () => {
 
   it('the cause of an outage reaches the decision', () => {
     const raw = new TypeError('fetch failed');
-    expect(decideError(new LicenceUnavailable('x', { cause: raw }))).toEqual({ action: 'hold', alarm: false, cause: raw });
+    expect(decideError(new LicenceUnavailable('x', { cause: raw }))).toEqual({ action: 'hold', alarm: false, cause: { name: 'TypeError', message: 'fetch failed' } });
     expect('cause' in decideError(new LicenceUnavailable('x'))).toBe(false);
   });
 
@@ -543,7 +545,7 @@ describe('wait values and causes', () => {
     const fail = async () => checker.decideError(await checker.check().catch((e: unknown) => e));
     const first = await fail();
     expect(first).toMatchObject({ action: 'hold', alarm: false });
-    expect((first.cause as Error).message).toBe('boom');
+    expect((first.cause as { message: string }).message).toBe('boom');
     expect((await fail()).alarm).toBe(false);
     expect((await fail()).alarm).toBe(true);
     broken = false;
@@ -556,6 +558,130 @@ describe('wait values and causes', () => {
     const checker = createLicenceChecker({ transport: async () => err(429, '', '5'), keyStore: createMemoryKeyStore(root), product: 'hotel', clientId: 'c-1', now: () => now, alarmAfterUnavailable: 1 });
     const d = checker.decideError(await checker.check().catch((e: unknown) => e));
     expect(d).toEqual({ action: 'hold', alarm: false, retryAfterMs: 5000 });
+  });
+});
+
+describe('round four', () => {
+  const never = () => new Promise<boolean>(() => undefined);
+  const A2: KeySet = { issued_at: '2026-12-20T00:00:00Z', keys: next.keys };
+
+  it('a stuck store chain cannot delay a close: the decision comes after one outer timeout, not six', async () => {
+    const suspended = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) => {
+      if (req.path.startsWith('/v1/keys')) return ok({ keySets: [set2] });
+      const body = JSON.parse(req.body!) as { clientId: string; nonce: string };
+      const payload = { type: 'license_check', product: 'hotel', client_id: body.clientId, installation_id: null, nonce: body.nonce, result: 'suspended', subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null, error_code: null, issued_at: '2026-12-21T10:00:00.000Z', expires_at: '2026-12-21T10:10:00.000Z' } as LicenseCheckPayload;
+      return ok({ signed: signLicenseCheck(payload, s2) });
+    };
+    const stuck: KeyStore = { load: () => root, save: never };
+    const checker = createLicenceChecker({ transport: suspended, keyStore: stuck, product: 'hotel', clientId: 'c-1', now: () => now, storeTimeoutMs: 100 });
+    const first = await checker.check(); // its save hangs
+    const t0 = Date.now();
+    const second = await checker.check(); // behind the stuck chain
+    const took = Date.now() - t0;
+    expect(first.decision.action).toBe('close');
+    expect(second.decision.action).toBe('close');
+    // the outer wait is one timeout per check (the inner save has 6): the message tells which one fired
+    expect((second.saveError as Error).message).toMatch(/save \(outer\) timed out after 100 ms/);
+    expect(took).toBeLessThan(400); // the inner wait would be 600
+  });
+
+  it('a cause carries only name, message and code: no request config or token', () => {
+    const axiosLike = Object.assign(new Error('Request failed'), { code: 'ECONNRESET', config: { headers: { Authorization: 'Bearer SECRET' } }, response: { data: 'x' } });
+    const d = createLicenceChecker({ transport: async () => { throw axiosLike; }, keyStore: createMemoryKeyStore(root), product: 'hotel', clientId: 'c-1', now: () => now });
+    return d.check().catch((e: unknown) => {
+      const decision = d.decideError(e);
+      expect(decision.cause).toEqual({ name: 'Error', message: 'Request failed', code: 'ECONNRESET' });
+      expect(JSON.stringify(decision)).not.toMatch(/SECRET|Authorization/);
+    });
+  });
+
+  it('safeCause copes with non-errors', () => {
+    expect(safeCause('boom')).toEqual({ name: 'string', message: 'boom' });
+    expect(safeCause(null)).toEqual({ name: 'object', message: 'null' });
+    expect(safeCause({ message: 5, name: 7 })).toEqual({ name: 'Error', message: '' });
+  });
+
+  it('validation: 0, NaN and strings give the default for storeTimeoutMs and alarmAfterUnavailable', async () => {
+    for (const bad of [0, NaN, 'x' as unknown as number, -1]) {
+      const slowLoad: KeyStore = { load: async () => (await new Promise((r) => setTimeout(r, 30)), root), save: () => true };
+      const r = await createLicenceChecker({ transport: centre2(), keyStore: slowLoad, product: 'hotel', clientId: 'c-1', now: () => now, storeTimeoutMs: bad }).check();
+      expect(r.decision.action).toBe('grant'); // not an instant timeout
+    }
+    const broken = async () => { throw new TypeError('x'); };
+    const mk = (n: unknown) => createLicenceChecker({ transport: broken, keyStore: createMemoryKeyStore(root), product: 'hotel', clientId: 'c-1', now: () => now, alarmAfterUnavailable: n as number });
+    for (const bad of [0, NaN, 'x', -2]) {
+      const c = mk(bad);
+      const alarms: boolean[] = [];
+      for (let i = 0; i < 3; i++) alarms.push(c.decideError(await c.check().catch((e: unknown) => e)).alarm);
+      expect(alarms).toEqual([false, false, true]); // default 3
+    }
+  });
+
+  it('a /v1/keys page above the per-page limit is an outage', async () => {
+    const many = Array.from({ length: 101 }, () => set2);
+    const transport = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) => (req.path.startsWith('/v1/keys') ? ok({ keySets: many }) : centre2()(req));
+    const r = await createLicenceChecker({ transport, keyStore: createMemoryKeyStore(root), product: 'hotel', clientId: 'c-1', now: () => now, alarmAfterUnavailable: 1 }).check();
+    expect(r.decision).toMatchObject({ action: 'hold', alarm: true });
+  });
+
+  it('a signed result:error is an outage with a cause', async () => {
+    const transport = async (req: { method: 'GET' | 'POST'; path: string; body?: string }) => {
+      if (req.path.startsWith('/v1/keys')) return ok({ keySets: [set2] });
+      const body = JSON.parse(req.body!) as { clientId: string; nonce: string };
+      const payload = { type: 'license_check', product: 'hotel', client_id: body.clientId, installation_id: null, nonce: body.nonce, result: 'error', subscription_status: null, modules: [], limits: {}, current_period_end: null, grace_until: null, error_code: 'internal', issued_at: '2026-12-21T10:00:00.000Z', expires_at: '2026-12-21T10:10:00.000Z' } as LicenseCheckPayload;
+      return ok({ signed: signLicenseCheck(payload, s2) });
+    };
+    const r = await createLicenceChecker({ transport, keyStore: createMemoryKeyStore(root), product: 'hotel', clientId: 'c-1', now: () => now }).check();
+    expect(r.decision).toMatchObject({ action: 'hold', cause: { name: 'ServerError' } });
+  });
+
+  it('a branded error built elsewhere (another copy of the package) cannot smuggle a raw cause through decideError', () => {
+    const axiosLike = Object.assign(new Error('Request failed'), { code: 'ECONNRESET', config: { headers: { Authorization: 'Bearer SECRET' } } });
+    const foreign = Object.assign(new Error('x'), { licenceError: 'unavailable', cause: axiosLike });
+    const d = decideError(foreign);
+    expect(d.cause).toEqual({ name: 'Error', message: 'Request failed', code: 'ECONNRESET' });
+    expect(JSON.stringify(d)).not.toMatch(/SECRET|Authorization/);
+  });
+
+  it('a store error returned as saveError is sanitised too', async () => {
+    const leaky = Object.assign(new Error('disk'), { config: { headers: { Authorization: 'Bearer SECRET' } } });
+    const store: KeyStore = { load: () => root, save: () => { throw leaky; } };
+    const r = await createLicenceChecker({ transport: centre2(), keyStore: store, product: 'hotel', clientId: 'c-1', now: () => now }).check();
+    expect(r.saveError).toEqual({ name: 'Error', message: 'disk' });
+  });
+
+  it('a save that answers nothing (undefined) is not "saved": it is a loud lost_race', async () => {
+    const store = { load: () => root, save: () => undefined } as unknown as KeyStore;
+    expect(await saveKeySet(store, A2)).toBe('lost_race');
+    expect(await saveIfNewer(store, A2)).toBe(false);
+    const r = await createLicenceChecker({ transport: centre2(), keyStore: store, product: 'hotel', clientId: 'c-1', now: () => now }).check();
+    expect((r.saveError as { code: string }).code).toBe('save_lost_race');
+  });
+
+  it('a call that gave up waiting behind a stuck call never touches the store afterwards (cancelled)', async () => {
+    let loads = 0;
+    let saves = 0;
+    const store: KeyStore = {
+      load: () => (loads++, root),
+      save: async () => {
+        saves++;
+        await new Promise((r) => setTimeout(r, 150)); // the first save is slow but finishes
+        return true;
+      },
+    };
+    const first = saveKeySet(store, A2).catch(() => 'x');
+    const second = saveKeySet(store, A2, { timeoutMs: 10 }).catch((e: Error) => e.message); // gives up after 60 ms
+    expect(await second).toMatch(/timed out/);
+    await first;
+    await new Promise((r) => setTimeout(r, 30));
+    expect({ loads, saves }).toEqual({ loads: 1, saves: 1 }); // the abandoned second call did not run
+  });
+
+  it('safeCause goes one level into cause and no further; its exports are pinned', () => {
+    const e = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED', cause: new Error('deep') }) });
+    expect(safeCause(e)).toEqual({ name: 'TypeError', message: 'fetch failed', cause: { name: 'Error', message: 'connect ECONNREFUSED', code: 'ECONNREFUSED' } });
+    const s: SafeCause = safeCause(new Error('x')); // the type is exported
+    expect(Object.keys(s).sort()).toEqual(['message', 'name']);
   });
 });
 
