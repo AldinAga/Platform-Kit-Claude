@@ -106,4 +106,7 @@ describe('local clock watermark: setting the clock back never revives or extends
     }
     expect(run('2026-03-10T01:05:00Z', memory).state).toBe('VALID'); // 54 min back from 01:59; watermark is 01:00
   });
+  it('reaching the cap is written even when less than a step has passed, so expiry cannot be undone', () => {
+    expect(session(['2026-04-06T23:45:00Z', '2026-04-07T00:00:01Z', '2026-04-06T23:55:00Z'])).toEqual(['GRACE', 'EXPIRED', 'EXPIRED']);
+  });
 });
