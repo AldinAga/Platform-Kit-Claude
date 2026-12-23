@@ -55,16 +55,18 @@ pravilom iz tabele i `update(fn)` koji u jednoj transakciji čita, primeni `fn` 
     stigne do watermarka, najduže do `grace_until` te licence.
   - Uz vezu, Centralni Admin (Admin Panel `installation-api.service.ts`, `LICENSE_FRESHNESS_MS` = 1 h, `refreshDue`
     sa `keepTerm`) pri `GET` licence potpiše istu licencu ponovo, sa novim `issued_at` i istim `valid_until`, ako je
-    stara više od sat vremena. Sveža licenca zato stiže oko sat posle sledećeg preuzimanja licence. `heartbeat`
-    (`statusOnly`) ne potpisuje ništa, pa ga ne računaj kao oporavak.
+    stara sat vremena ili više. Sveža licenca zato stiže oko sat posle sledećeg preuzimanja licence. `heartbeat`
+    (`statusOnly`) ne potpisuje po starosti, pa ga ne računaj kao oporavak. Promena statusa pretplate je druga stvar:
+    nju Centar izda i na heartbeatu (vidi niže).
   - Isto preuzimanje unutar sat vremena vraća licencu sa istim `issued_at` i watermark se ne oslobađa. Licenca koja
     zaključava (pretplata suspendovana/otkazana ili istekao grace bez safe mode) se ne potpisuje ponovo: njena prava
     odlučuju sat i verifikator.
   - Zato zaključan potrošač (`clock_rollback`) pita Centar na svakom ciklusu, ne samo kad nešto vidi: nova potpisana
-    licenca nastaje samo na `GET /v1/license`, a heartbeat je nikad ne daje. Prvo preuzimanje posle sat vremena
+    licenca po starosti nastaje samo na `GET /v1/license`, a heartbeat je po starosti nikad ne daje. Prvo preuzimanje posle sat vremena
     starosti donosi novi `issued_at`; ranija preuzimanja ne škode, ali ni ne pomažu.
   - Obnova trajanja (nov `valid_until`) je poseban događaj: kad ostane manje od polovine najdužeg zakupa proizvoda i
-    pretplata je u stanju `trial`, `active` ili `past_due`.
+    pretplata je u stanju `trial`, `active` ili `past_due`. Polovina se meri od `min(zakup, 90 dana - grace)`, a
+    obnova se radi samo dok licenca ističe pre kraja plaćenog perioda.
 - Potpisan odgovor na `POST /v1/licenses/check`: u `createLicenceChecker` prosledi
   `memoryStore: { update(fn) }` i `onMemoryError`. Adapter posle PROVERENOG odgovora (potpis, product, client, nonce koji
   si upravo poslao, svežina) poziva `update` sa `acceptTrustedTime(memory, payload.issued_at)`. `check()` ne čeka taj
@@ -75,12 +77,22 @@ pravilom iz tabele i `update(fn)` koji u jednoj transakciji čita, primeni `fn` 
 
 Šta Centar šalje po uzroku (Admin Panel `installation-api.service.ts` i `installation-auth.guard.ts`, provereno u kodu):
 
-- Suspendovana ili otkazana pretplata: `200` sa potpisanom licencom čiji `subscription_status` kaže uzrok, bez modula.
+- Suspendovana ili otkazana pretplata: `200` sa potpisanom licencom čiji `subscription_status` kaže uzrok. Bez modula je
+  samo za proizvod koji nije `safe_mode`; `safe_mode` proizvod zadržava module (verifikator odlučuje).
   Novu licencu Centar izda odmah, čak i na heartbeatu (heartbeat vraća viši `latestRevision`), ali je dobiješ tek
   preuzimanjem licence. Heartbeat sam takođe odgovara `200` za suspendovanu i otkazanu.
 - Opozvana instalacija: `403` sa `code: installation_revoked` i telom bez potpisa (nema `payload` ni `signature`).
   To je jedini uzrok bez potpisane licence. Čitaj ga samo kao "ove instalacije više nema", ne kao tvrdnju o pretplati;
   nikakva promena pretplate je ne vraća. Heartbeat ga vraća isto. Adapter ga diže kao `LicenceRefusal` sa tim kodom.
+- Neuspelo osvežavanje: `GET` vrati staru licencu sa headerom `X-License-Refresh-Error` (kod greške). To nije greška
+  licence; koristi staru i pokušaj ponovo. Na heartbeatu tog headera nema.
+- Nema licence: `404` `license_not_found` (instalaciji još nije izdata). Zahtev bez ispravnog potpisa ili istekao:
+  `401` `request_unauthenticated`, isto telo za svaki razlog (i za opozvanu instalaciju sa lošim potpisom).
+- `GET /v1/license` nosi `ETag` `"<revizija>"` i `Cache-Control: private, no-cache`. Pošalji `If-None-Match`: `304`
+  bez tela znači da je tvoja revizija aktuelna. Poredi se posle osvežavanja, pa držalac stare revizije dobija novu
+  licencu, ne `304`.
+- Odgovor heartbeata: `serverTime`, `latestRevision` (ili `null`), `releaseChannel`, `target`, `metricsDropped`; sa
+  `Cache-Control: no-store`. Viši `latestRevision` od tvoje znači da novu licencu treba preuzeti.
 - Ponovno potpisivanje (svežina) menja samo `issued_at`; `valid_until` i `grace_until` ostaju isti.
 
 ## 4. Skup ključeva i `expired_keyset`
