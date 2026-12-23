@@ -1,4 +1,4 @@
-# Vodič za potrošače: @platform/licensing 0.9.1
+# Vodič za potrošače: @platform/licensing 0.9.2
 
 Za POS gateway, hotel hub i svaki proizvod koji proverava licencu. Kod u primerima je skica, ne gotov modul. Pravila
 iza vodiča su u `SPEC.md` (rule 7, 8 i memory update) i u `CHANGELOG.md`.
@@ -258,8 +258,9 @@ ništa ne čuva i ne menja odluku o pristupu: pristup i dalje određuje `state`.
 Pragovi se zadaju sa `expiringSoonMs` i `graceEndingSoonMs`. Granice su kao u SPEC 6: tačno `valid_until` je još
 `expiring_soon`, tačno `grace_until` je još `grace_ending_soon`.
 
-Zovi je tek posle evaluacije koja nije `INVALID`, sa `r.payload` i istim vremenom. Ako čuvaš `memory.highestNow`, prosledi
-veće od dva (sat i watermark), kao pravilo 8, da pomeren sat ne vrati poruku unazad. Kod `INVALID` prikaži razlog, ne
+Zovi je tek posle evaluacije koja nije `INVALID`, sa `r.payload` i istim vremenom. Ako čuvaš memoriju, uzmi `highestNow` iz
+memorije koju je vratila ista evaluacija (`r.memory.highestNow`), ne iz one pre nje, i prosledi veće od dva (sat i
+watermark), kao pravilo 8, da pomeren sat ne vrati poruku unazad. Kod `INVALID` prikaži razlog, ne
 poruku o roku.
 
 ## 6. Ne radi ovo

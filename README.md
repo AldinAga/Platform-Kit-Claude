@@ -20,7 +20,7 @@ packages:
 
 | Package | Version | Entry points | Contract doc |
 | --- | --- | --- | --- |
-| `@platform/licensing` | 0.7.1 | `.`, `./contract`, `./adapter` | `packages/licensing/SPEC.md` |
+| `@platform/licensing` | 0.9.2 | `.`, `./contract`, `./adapter` | `packages/licensing/SPEC.md` |
 | `@platform/money` | 0.3.0 | `.` | none |
 | `@platform/format-rs` | 0.1.0 | `.`, `./vectors/format-v1.json` | `packages/format-rs/README.md` |
 | `@platform/legal-ids-rs` | 0.1.0 | `.`, `./vectors/legal-ids-v1.json` | `packages/legal-ids-rs/README.md` |

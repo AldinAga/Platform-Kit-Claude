@@ -1,15 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
-Vectors and guide only, no code change. `license-v1.json` gains `clock_tolerance_inside_no_watermark`, `clock_tolerance_outside_no_watermark`, `clock_tolerance_inside_watermark`, `clock_tolerance_outside_watermark` (the tolerance boundary, 10 min inclusive, with the reference at `issued_at` and at `memory.highestNow`). CONSUMER-GUIDE gets a section on the local clock tolerance: a step back of up to 70 min (1 ms less) can pass (10 min tolerance plus a watermark that lags the clock by under the 1 h step), a clock put back before each write (about every 69 min) never stores the watermark, and what a consumer must not promise a customer.
+Additive: one new exported function, no change to `evaluateLicense` (states, reasons, memory and all existing vectors are as before). 0.9.3 was never tagged or published, so this release also carries its content (see the 0.9.3 entry below); there is no `licensing-v0.9.3`.
 
-Additive, no change to `evaluateLicense` (states, reasons, memory and all vectors are as before).
-
-- `licenseExpiryNotice(payload, now, { expiringSoonMs?, graceEndingSoonMs? })`: pure display helper that returns `{ code, msRemaining, thresholdMs }` with `code` one of `ok`, `expiring_soon`, `in_grace`, `grace_ending_soon`, `expired`. Defaults: 7 days before `valid_until`, 24 hours before `grace_until`. It is never an access decision. Also exports `DEFAULT_EXPIRING_SOON_MS`, `DEFAULT_GRACE_ENDING_SOON_MS` and the types `ExpiryNotice`, `ExpiryNoticeCode`, `ExpiryNoticeOptions`.
-- No new vector cases: the vector file describes `evaluateLicense` results and has no field for the notice, so the helper is covered by unit tests (and a test that it agrees with the evaluator's state family on the committed vectors).
+- `licenseExpiryNotice(payload, now, { expiringSoonMs?, graceEndingSoonMs? })`: pure display helper that returns `{ code, msRemaining, thresholdMs }` with `code` one of `ok`, `expiring_soon`, `in_grace`, `grace_ending_soon`, `expired`. Defaults: 7 days before `valid_until`, 24 hours before `grace_until`. It is never an access decision. Also exports `DEFAULT_EXPIRING_SOON_MS`, `DEFAULT_GRACE_ENDING_SOON_MS` and the types `ExpiryNotice`, `ExpiryNoticeCode`, `ExpiryNoticeOptions`. No new vector cases: the vector file describes `evaluateLicense` results and has no field for the notice, so the helper is covered by unit tests (and a test that it agrees with the evaluator's state family on the committed vectors).
+- Vectors (no code change): `license-v1.json` gains `clock_tolerance_inside_no_watermark`, `clock_tolerance_outside_no_watermark`, `clock_tolerance_inside_watermark`, `clock_tolerance_outside_watermark` (the tolerance boundary, 10 min inclusive, with the reference at `issued_at` and at `memory.highestNow`).
+- Guide: CONSUMER-GUIDE gets a section on the local clock tolerance. A step back of up to 70 min (1 ms less) can pass (10 min tolerance plus a watermark that lags the clock by under the 1 h step). A clock put back before each write (about every 69 min) never stores the watermark. The section also says what a consumer must not promise a customer.
 
 ## 0.9.3
+
+Never issued: no tag, not in `releases.json`. Its content ships in 0.10.0.
 
 Vectors and guide only, no code change: `license-v1.json` gains `cancelled_is_expired`, `suspended_hard_lock_no_modules`, `cancelled_hard_lock_no_modules` and 8 `rotation_*` cases, `keyset-v1.json` gains 4 key-chain rotation cases (`license-v1.json` 25 to 36 cases, `keyset-v1.json` 20 to 24); CONSUMER-GUIDE gets a table of vectors per state (valid, grace, expired, suspended, cancelled, `clock_rollback`; revoked has none because the hub sends an unsigned 403), how a consumer feeds them through its own path, and a section on what a consumer checks at key rotation (a retired key is not revoked; a compromised key is removed from the set). Consumer overview of 0.9.x: `RELEASE-NOTES-0.9.md`.
 
