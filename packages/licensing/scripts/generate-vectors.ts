@@ -276,8 +276,17 @@ export function buildVectors(): VectorFile {
   add('rotation_new_key_before_active_from', issueNew(early), '2026-10-15T00:00:00Z', { state: 'INVALID', reason: 'unknown_key' }, { trusted_keys: rotated });
   add('rotation_compromised_key_removed', issue(early), '2026-10-15T00:00:00Z', { state: 'INVALID', reason: 'unknown_key' }, { trusted_keys: afterCompromise });
   // Retirement is not revocation: a retired key still signs a licence stamped inside its window, even
-  // today. The span limit is what bounds it: that licence has already run out.
-  add('rotation_retired_key_backdated_is_expired', issue(early), '2026-12-20T00:00:00Z', { state: 'EXPIRED' }, { trusted_keys: rotated });
+  // today, and whoever holds it picks the dates. Only the span limit (grace_until at most 90 days after
+  // issued_at) bounds it: this licence is still VALID two months later. Only removing the key stops it.
+  const backdated = {
+    issued_at: '2026-10-09T23:59:59Z',
+    valid_until: '2026-12-31T00:00:00Z',
+    grace_until: '2027-01-07T23:59:59Z',
+  };
+  add('rotation_retired_key_backdated_within_span_is_valid', issue(backdated), '2026-12-20T00:00:00Z', { state: 'VALID' }, { trusted_keys: rotated });
+  add('rotation_retired_key_backdated_over_span', issue({ ...backdated, grace_until: '2027-01-08T00:00:00Z' }), '2026-12-20T00:00:00Z', { state: 'INVALID', reason: 'bad_dates' }, { trusted_keys: rotated });
+  // The same licence once the key is removed from the set: refused.
+  add('rotation_removed_key_backdated_is_refused', issue(backdated), '2026-12-20T00:00:00Z', { state: 'INVALID', reason: 'unknown_key' }, { trusted_keys: afterCompromise });
 
   // The file is a contract: a case whose recorded expectation disagrees with the
   // reference implementation would publish a lie, so refuse to generate it.
@@ -308,7 +317,7 @@ export function buildVectors(): VectorFile {
 
   return {
     format: 1,
-    warning: "TEST KEY ONLY. Never trust key_id 'test-vector-key' in production.",
+    warning: "TEST KEYS ONLY. Never trust key_id 'test-vector-key' or 'test-vector-key-2' in production.",
     trusted_keys: trusted,
     cases,
   };

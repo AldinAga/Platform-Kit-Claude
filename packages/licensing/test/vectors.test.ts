@@ -75,7 +75,9 @@ describe('licence test vectors', () => {
       'rotation_retired_key_after_window',
       'rotation_new_key_before_active_from',
       'rotation_compromised_key_removed',
-      'rotation_retired_key_backdated_is_expired',
+      'rotation_retired_key_backdated_within_span_is_valid',
+      'rotation_retired_key_backdated_over_span',
+      'rotation_removed_key_backdated_is_refused',
     ]);
   });
 });

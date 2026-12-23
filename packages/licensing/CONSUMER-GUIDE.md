@@ -198,15 +198,20 @@ Vektori su u `vectors/license-v1.json` (licence, `trusted_keys` u samom slučaju
 | Povučen (retired) ključ, licenca posle njegovog kraja | `rotation_retired_key_after_window` | `unknown_key` |
 | Novi ključ, licenca pre njegovog početka | `rotation_new_key_before_active_from` | `unknown_key` |
 | Kompromitovan ključ uklonjen iz skupa | `rotation_compromised_key_removed` | `unknown_key` |
-| Povučen ključ potpiše licencu unazad | `rotation_retired_key_backdated_is_expired` | `EXPIRED` (ograničava je rok licence) |
+| Povučen ključ potpiše licencu unazad, rok do 90 dana | `rotation_retired_key_backdated_within_span_is_valid` | `VALID` (!) |
+| Isto, rok preko 90 dana | `rotation_retired_key_backdated_over_span` | `bad_dates` |
+| Ista licenca, ključ uklonjen iz skupa | `rotation_removed_key_backdated_is_refused` | `unknown_key` |
 | Prelazak: stari ključ dobije kraj, novi otvoren | `accept_retiring_old_key` | prihvaćen |
 | Drugi korak: novi ključ izbaci stari | `second_hop_removes_old_key` | prihvaćen |
 | Uklonjen ključ pokuša da se vrati | `removed_key_cannot_sign_next`, `old_set_cannot_restore_removed_key` | `unknown_key` |
 
-Dva pravila koja potrošač mora da zna. Povlačenje (`active_until`) nije opoziv: povučen ključ i dalje važi za licence
-izdate u svom prozoru, a `issued_at` piše onaj ko drži ključ. Opoziv je samo uklanjanje iz skupa, i važi tek kad
-potrošač prihvati skup bez tog ključa; do tada ključ koji je procureo ostaje poveren. Zato `unknown_key` posle
-rotacije znači "povuci skup i probaj još jednom", ne "licenca je loša" (odeljak 4 isto važi za `expired_keyset`).
+Dva pravila koja potrošač mora da zna. Povlačenje (`active_until`) nije opoziv: povučen (retired) ključ i dalje
+prolazi za licence stavljene u njegov prozor, a `issued_at` i rokove piše onaj ko drži ključ. Jedino ih ograničava rok:
+`grace_until` najviše 90 dana posle `issued_at`, pa unazad potpisana licenca može da važi do 90 dana (vektor
+`..._within_span_is_valid`), a duža je `bad_dates`. Zato se kod sumnje na kompromitaciju ključ UKLANJA iz skupa:
+uklonjen ključ se odbija (`unknown_key`), povučen ne. Uklanjanje važi tek kad potrošač prihvati skup bez tog ključa;
+do tada ključ koji je procureo ostaje poveren. `unknown_key` posle rotacije znači "povuci skup i probaj još jednom",
+ne "licenca je loša" (odeljak 4 isto važi za `expired_keyset`).
 
 Test u svom repou: provuci slučajeve iz oba fajla (petlja iz prethodnog odeljka; za `keyset-v1.json` zovi
 `acceptKeySet(c.signed, c.trusted, c.now ? new Date(c.now) : undefined)`) i proveri da tvoje skladište čuva ceo skup
