@@ -22,6 +22,15 @@ describe('licenseExpiryNotice', () => {
     expect(licenseExpiryNotice(p, at('2026-02-06T00:00:00.000Z')).code).toBe('grace_ending_soon');
     expect(licenseExpiryNotice(p, at('2026-02-05T23:59:59.999Z')).code).toBe('in_grace');
   });
+  it('grace reports msRemaining to grace_until and the grace threshold', () => {
+    expect(licenseExpiryNotice(p, at('2026-02-03T00:00:00.000Z'))).toEqual({ code: 'in_grace', msRemaining: 4 * DAY, thresholdMs: DAY });
+    expect(licenseExpiryNotice(p, at('2026-02-06T12:00:00.000Z'), { graceEndingSoonMs: 2 * DAY })).toEqual({
+      code: 'grace_ending_soon',
+      msRemaining: DAY / 2,
+      thresholdMs: 2 * DAY,
+    });
+    expect(licenseExpiryNotice(p, at('2026-02-07T00:00:00.000Z'))).toEqual({ code: 'grace_ending_soon', msRemaining: 0, thresholdMs: DAY });
+  });
   it('grace_until instant is still grace, 1 ms later is expired', () => {
     expect(licenseExpiryNotice(p, at('2026-02-07T00:00:00.000Z')).code).toBe('grace_ending_soon');
     expect(licenseExpiryNotice(p, at('2026-02-07T00:00:00.001Z'))).toEqual({ code: 'expired', msRemaining: 0, thresholdMs: 0 });
