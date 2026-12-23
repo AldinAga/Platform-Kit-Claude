@@ -141,6 +141,47 @@ memoriju). `reset` i `restart` su obavezni uz `evaluate`; svi mogu biti async. B
 izdanjem 0.9.2) pada za proizvod koji: ne čuva memoriju, drži je samo u RAM-u, čuva samo stara tri polja ili
 spaja po većoj vrednosti.
 
+## Test-vektori po stanjima
+
+`vectors/license-v1.json` je u tarballu i potpisan je javnim test ključem (`test-vector-key`, seed 0..31, nikad ga ne
+veruj u produkciji). Ključ je u samom fajlu (`trusted_keys`), pa svaki slučaj možeš da proveriš bez ičega drugog.
+
+| Stanje | Slučaj | Očekuje |
+|---|---|---|
+| važeća | `valid`, `boundary_valid_until` | `VALID` |
+| grace | `grace`, `boundary_grace_until` | `GRACE` |
+| istekla | `expired_hard_lock`, `expired_safe_mode` | `EXPIRED` |
+| suspendovana | `suspended_is_expired` (safe_mode, ima module), `suspended_hard_lock_no_modules` | `EXPIRED` |
+| otkazana | `cancelled_is_expired`, `cancelled_hard_lock_no_modules` | `EXPIRED` |
+| `clock_rollback` | `clock_rollback` (sat pre `issued_at`), `future_issued_at` | `INVALID` / `clock_rollback` |
+| opozvana | nema vektora: Centar šalje `403 installation_revoked` bez potpisa | `LicenceRefusal` iz adaptera |
+
+Opozvanu instalaciju testiraš odgovorom bez tela licence, ne vektorom: `classifyResponse` (adapter) diže
+`LicenceRefusal` sa kodom `installation_revoked`; potrošač mora da to pročita kao "instalacije nema", ne kao stanje
+pretplate (odeljak 3).
+
+```ts
+import { readFileSync } from 'node:fs';
+import { evaluateLicense } from '@platform/licensing';
+
+const file = JSON.parse(readFileSync('node_modules/@platform/licensing/vectors/license-v1.json', 'utf8'));
+for (const c of file.cases) {
+  const r = evaluateLicense({
+    envelope: c.envelope,
+    installationId: c.input.installation_id,
+    keySet: c.trusted_keys ?? file.trusted_keys,
+    memory: c.input.memory,
+    now: new Date(c.input.now),
+  });
+  // r.state === c.expect.state, i r.reason === c.expect.reason kad je zadat
+}
+```
+
+Taj ciklus proverava biblioteku, a ne tvoju integraciju. Za tvoj kod: ubaci `c.envelope` i `c.input.now` u svoj
+put od skladišta do odluke (isti koji koristi `evaluate` iz ugovornog testa), pa uporedi odluku proizvoda
+(`dozvoli`/`zaključaj`/`samo čitanje`) sa očekivanim stanjem. `now` je deo slučaja: ne koristi stvarni sat, inače
+slučaj prestaje da bude isti. Vektori su zamrznuti i verzionisani sa paketom; novi slučaj dolazi uz novu verziju.
+
 ## 6. Ne radi ovo
 
 - Ne spajaj memoriju sa `max` svih polja. Veći stari `highestNow` preživi novu licencu i zaključa pošten korisnika dok
