@@ -1278,6 +1278,363 @@
         ],
         "expires_at": "2026-10-20T00:00:00Z"
       }
+    },
+    {
+      "name": "rotation_old_key_inside_window",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "license",
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-05T08:00:00Z",
+          "valid_until": "2026-11-04T08:00:00Z",
+          "grace_until": "2026-11-11T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "4nFvRYgqkxsf6X8WwDYAuI3Oidvl_ZZtVlTKY4BiD49dMDz1uQqyAoDrFOq91lqxUIhJ_U1kHSGW3EZyzduRBw"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "VALID"
+      },
+      "trusted_keys": {
+        "issued_at": "2026-10-10T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": "2026-10-09T23:59:59Z"
+          },
+          {
+            "key_id": "test-vector-key-2",
+            "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+            "active_from": "2026-10-10T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "rotation_new_key_after_switch",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key-2",
+        "payload": {
+          "type": "license",
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "NyuUVmTLXHIstJMRkh03v7TmNpkK_BoI9aSnG_o7hg6LJijAtxXskM5uswUaH49bFDR3iqZTFmSgfE0wR4UIDQ"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "VALID"
+      },
+      "trusted_keys": {
+        "issued_at": "2026-10-10T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": "2026-10-09T23:59:59Z"
+          },
+          {
+            "key_id": "test-vector-key-2",
+            "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+            "active_from": "2026-10-10T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "rotation_retired_key_after_window",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "license",
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-10T08:00:00Z",
+          "valid_until": "2026-11-09T08:00:00Z",
+          "grace_until": "2026-11-16T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "M0YUMGBwHst7ZfLLgyjpbAvyAw8ECqc3tNdw7lmnNaU9LVFv01tql3sgTkZFB2K-feefFsOFq75i9ZinUGolAg"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "unknown_key"
+      },
+      "trusted_keys": {
+        "issued_at": "2026-10-10T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": "2026-10-09T23:59:59Z"
+          },
+          {
+            "key_id": "test-vector-key-2",
+            "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+            "active_from": "2026-10-10T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "rotation_new_key_before_active_from",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key-2",
+        "payload": {
+          "type": "license",
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-05T08:00:00Z",
+          "valid_until": "2026-11-04T08:00:00Z",
+          "grace_until": "2026-11-11T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "hwctOz83WbQbRt2fDnhM_ho80TT9bv9XA9SxCDPquUm4vXIzlWKV9zh2_LcUCxIQxXtw9MvInF-qMwYKx6TXCA"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "unknown_key"
+      },
+      "trusted_keys": {
+        "issued_at": "2026-10-10T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": "2026-10-09T23:59:59Z"
+          },
+          {
+            "key_id": "test-vector-key-2",
+            "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+            "active_from": "2026-10-10T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "rotation_compromised_key_removed",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "license",
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-05T08:00:00Z",
+          "valid_until": "2026-11-04T08:00:00Z",
+          "grace_until": "2026-11-11T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "4nFvRYgqkxsf6X8WwDYAuI3Oidvl_ZZtVlTKY4BiD49dMDz1uQqyAoDrFOq91lqxUIhJ_U1kHSGW3EZyzduRBw"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-10-15T00:00:00Z"
+      },
+      "expect": {
+        "state": "INVALID",
+        "reason": "unknown_key"
+      },
+      "trusted_keys": {
+        "issued_at": "2026-11-01T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key-2",
+            "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+            "active_from": "2026-10-10T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "rotation_retired_key_backdated_is_expired",
+      "envelope": {
+        "format": 1,
+        "key_id": "test-vector-key",
+        "payload": {
+          "type": "license",
+          "license_id": "lic-1",
+          "revision": 1,
+          "client_id": "c-1",
+          "product": "hotel",
+          "installation_id": "inst-1",
+          "subscription_status": "active",
+          "modules": [
+            "hotel.core"
+          ],
+          "limits": {
+            "rooms": 40,
+            "users": null
+          },
+          "issued_at": "2026-10-05T08:00:00Z",
+          "valid_until": "2026-11-04T08:00:00Z",
+          "grace_until": "2026-11-11T08:00:00Z",
+          "expiry_mode": "safe_mode",
+          "claims": {
+            "property_name": "Vila Lipa"
+          }
+        },
+        "signature": "4nFvRYgqkxsf6X8WwDYAuI3Oidvl_ZZtVlTKY4BiD49dMDz1uQqyAoDrFOq91lqxUIhJ_U1kHSGW3EZyzduRBw"
+      },
+      "input": {
+        "installation_id": "inst-1",
+        "memory": {
+          "highestRevision": 0,
+          "maxIssuedAt": null,
+          "lastServerTime": null
+        },
+        "now": "2026-12-20T00:00:00Z"
+      },
+      "expect": {
+        "state": "EXPIRED"
+      },
+      "trusted_keys": {
+        "issued_at": "2026-10-10T00:00:00Z",
+        "keys": [
+          {
+            "key_id": "test-vector-key",
+            "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+            "active_from": "2026-01-01T00:00:00Z",
+            "active_until": "2026-10-09T23:59:59Z"
+          },
+          {
+            "key_id": "test-vector-key-2",
+            "public_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+            "active_from": "2026-10-10T00:00:00Z",
+            "active_until": null
+          }
+        ]
+      }
     }
   ]
 }

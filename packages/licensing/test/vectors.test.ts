@@ -70,6 +70,12 @@ describe('licence test vectors', () => {
       'expired_keyset_at_expires_at',
       'expired_keyset_before_unknown_key',
       'bad_format_before_expired_keyset',
+      'rotation_old_key_inside_window',
+      'rotation_new_key_after_switch',
+      'rotation_retired_key_after_window',
+      'rotation_new_key_before_active_from',
+      'rotation_compromised_key_removed',
+      'rotation_retired_key_backdated_is_expired',
     ]);
   });
 });

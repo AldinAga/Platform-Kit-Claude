@@ -185,6 +185,33 @@ put od skladišta do odluke (isti koji koristi `evaluate` iz ugovornog testa), p
 (`dozvoli`/`zaključaj`/`samo čitanje`) sa očekivanim stanjem. `now` je deo slučaja: ne koristi stvarni sat, inače
 slučaj prestaje da bude isti. Vektori su zamrznuti i verzionisani sa paketom; novi slučaj dolazi uz novu verziju.
 
+## Rotacija potpisnog ključa: šta potrošač proverava
+
+Ključ se menja jednom godišnje ili na sumnju, a menja ga samo vlasnik. Potrošač ne odlučuje ništa: povuče skup ključeva
+(`GET /v1/keys?since=`), prihvati ga kroz `acceptKeySet` i sačuva CEO prihvaćeni skup, zajedno sa njegovim `issued_at`.
+Vektori su u `vectors/license-v1.json` (licence, `trusted_keys` u samom slučaju) i `vectors/keyset-v1.json` (lanac).
+
+| Slučaj | Vektor | Očekuje |
+|---|---|---|
+| Stari ključ, licenca izdata u njegovom prozoru | `rotation_old_key_inside_window` | `VALID` |
+| Novi ključ posle prelaska | `rotation_new_key_after_switch` | `VALID` |
+| Povučen (retired) ključ, licenca posle njegovog kraja | `rotation_retired_key_after_window` | `unknown_key` |
+| Novi ključ, licenca pre njegovog početka | `rotation_new_key_before_active_from` | `unknown_key` |
+| Kompromitovan ključ uklonjen iz skupa | `rotation_compromised_key_removed` | `unknown_key` |
+| Povučen ključ potpiše licencu unazad | `rotation_retired_key_backdated_is_expired` | `EXPIRED` (ograničava je rok licence) |
+| Prelazak: stari ključ dobije kraj, novi otvoren | `accept_retiring_old_key` | prihvaćen |
+| Drugi korak: novi ključ izbaci stari | `second_hop_removes_old_key` | prihvaćen |
+| Uklonjen ključ pokuša da se vrati | `removed_key_cannot_sign_next`, `old_set_cannot_restore_removed_key` | `unknown_key` |
+
+Dva pravila koja potrošač mora da zna. Povlačenje (`active_until`) nije opoziv: povučen ključ i dalje važi za licence
+izdate u svom prozoru, a `issued_at` piše onaj ko drži ključ. Opoziv je samo uklanjanje iz skupa, i važi tek kad
+potrošač prihvati skup bez tog ključa; do tada ključ koji je procureo ostaje poveren. Zato `unknown_key` posle
+rotacije znači "povuci skup i probaj još jednom", ne "licenca je loša" (odeljak 4 isto važi za `expired_keyset`).
+
+Test u svom repou: provuci slučajeve iz oba fajla (petlja iz prethodnog odeljka; za `keyset-v1.json` zovi
+`acceptKeySet(c.signed, c.trusted, c.now ? new Date(c.now) : undefined)`) i proveri da tvoje skladište čuva ceo skup
+sa `issued_at` i `expires_at`. Skladište koje pamti samo ključeve ne može da odbije stari skup (`stale_keyset`).
+
 ## 6. Ne radi ovo
 
 - Ne spajaj memoriju sa `max` svih polja. Veći stari `highestNow` preživi novu licencu i zaključa pošten korisnika dok

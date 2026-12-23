@@ -57,6 +57,10 @@ describe('key-set test vectors', () => {
       'expires_at_not_a_timestamp',
       'expires_at_null',
       'expired_trusted_set_accepts_successor',
+      'accept_retiring_old_key',
+      'second_hop_removes_old_key',
+      'removed_key_cannot_sign_next',
+      'old_set_cannot_restore_removed_key',
     ]);
   });
 });
