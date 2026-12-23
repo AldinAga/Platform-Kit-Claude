@@ -153,7 +153,8 @@ veruj u produkciji). Ključ je u samom fajlu (`trusted_keys`), pa svaki slučaj 
 | istekla | `expired_hard_lock`, `expired_safe_mode` | `EXPIRED` |
 | suspendovana | `suspended_is_expired` (safe_mode, ima module), `suspended_hard_lock_no_modules` | `EXPIRED` |
 | otkazana | `cancelled_is_expired`, `cancelled_hard_lock_no_modules` | `EXPIRED` |
-| `clock_rollback` | `clock_rollback` (sat pre `issued_at`), `future_issued_at` | `INVALID` / `clock_rollback` |
+| `clock_rollback` | `clock_rollback` (sat pre `issued_at`), `future_issued_at`, `clock_tolerance_outside_no_watermark`, `clock_tolerance_outside_watermark` | `INVALID` / `clock_rollback` |
+| tolerancija sata | `clock_tolerance_inside_no_watermark`, `clock_tolerance_inside_watermark` (tačno 10 min unazad) | `VALID` |
 | opozvana | nema vektora: Centar šalje `403 installation_revoked` bez potpisa | `LicenceRefusal` iz adaptera |
 
 Opozvanu instalaciju testiraš odgovorom bez tela licence, ne vektorom: `classifyResponse` (adapter) diže
@@ -216,6 +217,29 @@ ne "licenca je loša" (odeljak 4 isto važi za `expired_keyset`).
 Test u svom repou: provuci slučajeve iz oba fajla (petlja iz prethodnog odeljka; za `keyset-v1.json` zovi
 `acceptKeySet(c.signed, c.trusted, c.now ? new Date(c.now) : undefined)`) i proveri da tvoje skladište čuva ceo skup
 sa `issued_at` i `expires_at`. Skladište koje pamti samo ključeve ne može da odbije stari skup (`stale_keyset`).
+
+## Tolerancija lokalnog sata: koliko unazad prolazi
+
+Brojevi iz koda (`src/evaluate.ts`): tolerancija `clockToleranceMs` je 600 000 ms (10 min), a watermark se pomera najviše
+jednom na `WATERMARK_STEP_MS` = 3 600 000 ms (1 h). Pravilo je `now >= referenca - tolerancija`, a referenca je najveće od
+`issued_at`, `maxIssuedAt`, `lastServerTime` i `highestNow`. Granica je uključiva: tačno 10 min unazad prolazi, 1 ms dalje
+je `clock_rollback`.
+
+Watermark zaostaje za satom za manje od 1 h (upis tek kad sat odmakne za 1 h). Zato sat koji radi stalno može da se vrati
+najviše do `watermark - 10 min`, a to je do 70 min (tačno: 1 ms manje od 70 min) unazad od stvarnog očitavanja. Primer:
+watermark je 12:00:00, sat je došao do 12:59:59.999 (nije upisan), vraćanje na 11:50:00 još prolazi, na 11:49:59.999 ne.
+Ko vraća sat pre svakog upisa (svakih oko 69 min: 59 min 59 s do upisa, pa 10 min nazad) ne upiše watermark nikad.
+Bez `highestNow` (nova instalacija, prazna memorija) referenca je `issued_at` licence, pa je prostor unazad samo
+tolerancija od 10 min oko njega.
+
+Šta ovo štiti: sat vraćen za više od 70 min, ponovno otvaranje isteklog perioda posle upisanog watermarka i cap na
+`grace_until + 1 ms` (istek ne može da se poništi, ni kad je sat dalje od tolerancije). Šta ne štiti: vraćanje do 70 min
+niti vraćanje koje se ponavlja pre svakog upisa; tamo istek može da kasni do oko 70 min.
+
+Šta potrošač ne sme da obeća kupcu: "licenca se ne može produžiti pomeranjem sata", "tačan istek na sekundu" ni "sat
+unazad se uvek hvata". Tačno je: istek se zadržava osim za pomeranja do 70 min, a tačni izvori vremena su server time,
+novija licenca i `acceptTrustedTime`. Vektori: `clock_tolerance_inside_no_watermark`, `clock_tolerance_outside_no_watermark`,
+`clock_tolerance_inside_watermark`, `clock_tolerance_outside_watermark` (uz postojeći `clock_rollback`).
 
 ## 6. Ne radi ovo
 

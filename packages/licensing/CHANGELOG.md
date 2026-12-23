@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+Vectors and guide only, no code change. `license-v1.json` gains `clock_tolerance_inside_no_watermark`, `clock_tolerance_outside_no_watermark`, `clock_tolerance_inside_watermark`, `clock_tolerance_outside_watermark` (the tolerance boundary, 10 min inclusive, with the reference at `issued_at` and at `memory.highestNow`). CONSUMER-GUIDE gets a section on the local clock tolerance: a step back of up to 70 min (1 ms less) can pass (10 min tolerance plus a watermark that lags the clock by under the 1 h step), a clock put back before each write (about every 69 min) never stores the watermark, and what a consumer must not promise a customer.
+
 ## 0.9.3
 
 Vectors and guide only, no code change: `license-v1.json` gains `cancelled_is_expired`, `suspended_hard_lock_no_modules`, `cancelled_hard_lock_no_modules`; CONSUMER-GUIDE gets a table of vectors per state (valid, grace, expired, suspended, cancelled, `clock_rollback`; revoked has none because the hub sends an unsigned 403) and how a consumer feeds them through its own path.
