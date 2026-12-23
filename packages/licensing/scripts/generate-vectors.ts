@@ -252,6 +252,42 @@ export function buildVectors(): VectorFile {
   add('expired_keyset_before_unknown_key', issue2({ ...BASE }, { ...signer, keyId: 'other-key' }), '2026-10-20T00:00:00Z', { state: 'INVALID', reason: 'expired_keyset' }, { trusted_keys: endingSet });
   add('bad_format_before_expired_keyset', issue2({ ...BASE, type: 'keyset' }, signer), '2026-10-20T00:00:00Z', { state: 'INVALID', reason: 'bad_format' }, { trusted_keys: endingSet });
 
+  // Key rotation, seen from a licence. The trusted set after a rotation: the old key is retired
+  // (it ends just before the new one starts), the new one is open-ended.
+  const k2 = testKey(KEY_ID_2, SEED_2);
+  const rotated: KeySet = {
+    issued_at: '2026-10-10T00:00:00Z',
+    keys: [
+      { key_id: KEY_ID, public_key: publicKey, active_from: '2026-01-01T00:00:00Z', active_until: '2026-10-09T23:59:59Z' },
+      { key_id: KEY_ID_2, public_key: k2.publicKey, active_from: '2026-10-10T00:00:00Z', active_until: null },
+    ],
+  };
+  // The compromised key is not retired but removed: only removal revokes (SPEC 5).
+  const afterCompromise: KeySet = { issued_at: '2026-11-01T00:00:00Z', keys: [rotated.keys[1]!] };
+  const early = {
+    issued_at: '2026-10-05T08:00:00Z',
+    valid_until: '2026-11-04T08:00:00Z',
+    grace_until: '2026-11-11T08:00:00Z',
+  };
+  const issueNew = (o: Partial<LicensePayload> = {}) => signPayload({ ...BASE, ...o }, k2.signer);
+  add('rotation_old_key_inside_window', issue(early), '2026-10-15T00:00:00Z', { state: 'VALID' }, { trusted_keys: rotated });
+  add('rotation_new_key_after_switch', issueNew(), '2026-10-15T00:00:00Z', { state: 'VALID' }, { trusted_keys: rotated });
+  add('rotation_retired_key_after_window', issue(), '2026-10-15T00:00:00Z', { state: 'INVALID', reason: 'unknown_key' }, { trusted_keys: rotated });
+  add('rotation_new_key_before_active_from', issueNew(early), '2026-10-15T00:00:00Z', { state: 'INVALID', reason: 'unknown_key' }, { trusted_keys: rotated });
+  add('rotation_compromised_key_removed', issue(early), '2026-10-15T00:00:00Z', { state: 'INVALID', reason: 'unknown_key' }, { trusted_keys: afterCompromise });
+  // Retirement is not revocation: a retired key still signs a licence stamped inside its window, even
+  // today, and whoever holds it picks the dates. Only the span limit (grace_until at most 90 days after
+  // issued_at) bounds it: this licence is still VALID two months later. Only removing the key stops it.
+  const backdated = {
+    issued_at: '2026-10-09T23:59:59Z',
+    valid_until: '2026-12-31T00:00:00Z',
+    grace_until: '2027-01-07T23:59:59Z',
+  };
+  add('rotation_retired_key_backdated_within_span_is_valid', issue(backdated), '2026-12-20T00:00:00Z', { state: 'VALID' }, { trusted_keys: rotated });
+  add('rotation_retired_key_backdated_over_span', issue({ ...backdated, grace_until: '2027-01-08T00:00:00Z' }), '2026-12-20T00:00:00Z', { state: 'INVALID', reason: 'bad_dates' }, { trusted_keys: rotated });
+  // The same licence once the key is removed from the set: refused.
+  add('rotation_removed_key_backdated_is_refused', issue(backdated), '2026-12-20T00:00:00Z', { state: 'INVALID', reason: 'unknown_key' }, { trusted_keys: afterCompromise });
+
   // The file is a contract: a case whose recorded expectation disagrees with the
   // reference implementation would publish a lie, so refuse to generate it.
   const trusted: KeySet = {
@@ -281,7 +317,7 @@ export function buildVectors(): VectorFile {
 
   return {
     format: 1,
-    warning: "TEST KEY ONLY. Never trust key_id 'test-vector-key' in production.",
+    warning: "TEST KEYS ONLY. Never trust key_id 'test-vector-key' or 'test-vector-key-2' in production.",
     trusted_keys: trusted,
     cases,
   };
@@ -365,6 +401,30 @@ export function buildKeySetVectors(): KeySetVectorFile {
   add('expires_at_null', raw({ ...rotation, expires_at: null }), { ok: false, reason: 'bad_format' });
   // An expired TRUSTED set still accepts its successor: otherwise an expired set could never be replaced.
   add('expired_trusted_set_accepts_successor', accepted, { ok: true, key_set: { issued_at: ISSUED, keys: rotation.keys } }, { ...ROOT, expires_at: '2026-02-01T00:00:00Z' }, '2026-10-10T00:00:00Z');
+
+  // Rotation chain. A graceful rotation retires the old key and opens the new one in one set.
+  const retired = entry(KEY_ID, k1.publicKey, '2026-01-01T00:00:00Z', '2026-10-09T23:59:59Z');
+  const graceful = signKeySet({ type: 'keyset', issued_at: ISSUED, keys: [retired, k2Open] }, k1.signer);
+  add('accept_retiring_old_key', graceful, { ok: true, key_set: { issued_at: ISSUED, keys: [retired, k2Open] } });
+  // Second hop: the new key drops the old one. Trusted is the set after the first hop.
+  const hop1: KeySet = { issued_at: ISSUED, keys: [k1Open, k2Open] };
+  const HOP2 = '2026-11-01T00:00:00Z';
+  add(
+    'second_hop_removes_old_key',
+    signKeySet({ type: 'keyset', issued_at: HOP2, keys: [k2Open] }, k2.signer),
+    { ok: true, key_set: { issued_at: HOP2, keys: [k2Open] } },
+    hop1
+  );
+  // A removed key cannot sign its own way back in.
+  const hop2: KeySet = { issued_at: HOP2, keys: [k2Open] };
+  add(
+    'removed_key_cannot_sign_next',
+    signKeySet({ type: 'keyset', issued_at: '2026-12-01T00:00:00Z', keys: [k1Open, k2Open] }, k1.signer),
+    { ok: false, reason: 'unknown_key' },
+    hop2
+  );
+  // An older set that restores the removed key is stale (and signed by a removed key besides).
+  add('old_set_cannot_restore_removed_key', accepted, { ok: false, reason: 'unknown_key' }, hop2);
 
   // Same rule as the licence vectors: refuse to publish an expectation the
   // reference implementation disagrees with.
