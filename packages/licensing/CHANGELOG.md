@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Vectors and guide only, no code change. `license-v1.json` gains `clock_tolerance_inside_no_watermark`, `clock_tolerance_outside_no_watermark`, `clock_tolerance_inside_watermark`, `clock_tolerance_outside_watermark` (the tolerance boundary, 10 min inclusive, with the reference at `issued_at` and at `memory.highestNow`). CONSUMER-GUIDE gets a section on the local clock tolerance: a step back of up to 70 min (1 ms less) can pass (10 min tolerance plus a watermark that lags the clock by under the 1 h step), a clock put back before each write (about every 69 min) never stores the watermark, and what a consumer must not promise a customer.
+
 Additive, no change to `evaluateLicense` (states, reasons, memory and all vectors are as before).
 
 - `licenseExpiryNotice(payload, now, { expiringSoonMs?, graceEndingSoonMs? })`: pure display helper that returns `{ code, msRemaining, thresholdMs }` with `code` one of `ok`, `expiring_soon`, `in_grace`, `grace_ending_soon`, `expired`. Defaults: 7 days before `valid_until`, 24 hours before `grace_until`. It is never an access decision. Also exports `DEFAULT_EXPIRING_SOON_MS`, `DEFAULT_GRACE_ENDING_SOON_MS` and the types `ExpiryNotice`, `ExpiryNoticeCode`, `ExpiryNoticeOptions`.
@@ -9,7 +11,7 @@ Additive, no change to `evaluateLicense` (states, reasons, memory and all vector
 
 ## 0.9.3
 
-Vectors and guide only, no code change: `license-v1.json` gains `cancelled_is_expired`, `suspended_hard_lock_no_modules`, `cancelled_hard_lock_no_modules`; CONSUMER-GUIDE gets a table of vectors per state (valid, grace, expired, suspended, cancelled, `clock_rollback`; revoked has none because the hub sends an unsigned 403) and how a consumer feeds them through its own path.
+Vectors and guide only, no code change: `license-v1.json` gains `cancelled_is_expired`, `suspended_hard_lock_no_modules`, `cancelled_hard_lock_no_modules` and 8 `rotation_*` cases, `keyset-v1.json` gains 4 key-chain rotation cases (`license-v1.json` 25 to 36 cases, `keyset-v1.json` 20 to 24); CONSUMER-GUIDE gets a table of vectors per state (valid, grace, expired, suspended, cancelled, `clock_rollback`; revoked has none because the hub sends an unsigned 403), how a consumer feeds them through its own path, and a section on what a consumer checks at key rotation (a retired key is not revoked; a compromised key is removed from the set). Consumer overview of 0.9.x: `RELEASE-NOTES-0.9.md`.
 
 ## 0.9.2
 
