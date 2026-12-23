@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.3
 
 Vectors and guide only, no code change: `license-v1.json` gains `cancelled_is_expired`, `suspended_hard_lock_no_modules`, `cancelled_hard_lock_no_modules`; CONSUMER-GUIDE gets a table of vectors per state (valid, grace, expired, suspended, cancelled, `clock_rollback`; revoked has none because the hub sends an unsigned 403) and how a consumer feeds them through its own path.
 
