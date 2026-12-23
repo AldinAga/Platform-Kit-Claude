@@ -177,6 +177,9 @@ for (const c of file.cases) {
 }
 ```
 
+`trusted_keys` iz vektora ubacuješ samo kroz argument `keySet` u testu, kako je gore. Nikad ga ne upisuj u skladište
+ključeva proizvoda (ni u test bazu koju koristi pravi put): test ključ bi tamo postao poveren.
+
 Taj ciklus proverava biblioteku, a ne tvoju integraciju. Za tvoj kod: ubaci `c.envelope` i `c.input.now` u svoj
 put od skladišta do odluke (isti koji koristi `evaluate` iz ugovornog testa), pa uporedi odluku proizvoda
 (`dozvoli`/`zaključaj`/`samo čitanje`) sa očekivanim stanjem. `now` je deo slučaja: ne koristi stvarni sat, inače
