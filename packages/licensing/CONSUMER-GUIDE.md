@@ -60,6 +60,9 @@ pravilom iz tabele i `update(fn)` koji u jednoj transakciji čita, primeni `fn` 
   - Isto preuzimanje unutar sat vremena vraća licencu sa istim `issued_at` i watermark se ne oslobađa. Licenca koja
     zaključava (pretplata suspendovana/otkazana ili istekao grace bez safe mode) se ne potpisuje ponovo: njena prava
     odlučuju sat i verifikator.
+  - Zato zaključan potrošač (`clock_rollback`) pita Centar na svakom ciklusu, ne samo kad nešto vidi: nova potpisana
+    licenca nastaje samo na `GET /v1/license`, a heartbeat je nikad ne daje. Prvo preuzimanje posle sat vremena
+    starosti donosi novi `issued_at`; ranija preuzimanja ne škode, ali ni ne pomažu.
   - Obnova trajanja (nov `valid_until`) je poseban događaj: kad ostane manje od polovine najdužeg zakupa proizvoda i
     pretplata je u stanju `trial`, `active` ili `past_due`.
 - Potpisan odgovor na `POST /v1/licenses/check`: u `createLicenceChecker` prosledi
@@ -69,6 +72,16 @@ pravilom iz tabele i `update(fn)` koji u jednoj transakciji čita, primeni `fn` 
 - Odgovor se proverava lokalnim satom, pa oporavak preko provere radi tek kad je sat ponovo ispravan.
 - `acceptTrustedTime` pozivaš sam samo sa `issued_at` takvog odgovora. Nikad sa lokalnim satom, nepotpisanim `Date`
   headerom ili vremenom iz zahteva. Vreme starije od `maxIssuedAt` odbija sam (vraća memoriju nepromenjenu).
+
+Šta Centar šalje po uzroku (Admin Panel `installation-api.service.ts` i `installation-auth.guard.ts`, provereno u kodu):
+
+- Suspendovana ili otkazana pretplata: `200` sa potpisanom licencom čiji `subscription_status` kaže uzrok, bez modula.
+  Novu licencu Centar izda odmah, čak i na heartbeatu (heartbeat vraća viši `latestRevision`), ali je dobiješ tek
+  preuzimanjem licence. Heartbeat sam takođe odgovara `200` za suspendovanu i otkazanu.
+- Opozvana instalacija: `403` sa `code: installation_revoked` i telom bez potpisa (nema `payload` ni `signature`).
+  To je jedini uzrok bez potpisane licence. Čitaj ga samo kao "ove instalacije više nema", ne kao tvrdnju o pretplati;
+  nikakva promena pretplate je ne vraća. Heartbeat ga vraća isto. Adapter ga diže kao `LicenceRefusal` sa tim kodom.
+- Ponovno potpisivanje (svežina) menja samo `issued_at`; `valid_until` i `grace_until` ostaju isti.
 
 ## 4. Skup ključeva i `expired_keyset`
 
@@ -134,3 +147,5 @@ spaja po većoj vrednosti.
   odbacuje uz `onMemoryError`).
 - Ne upisuj skup ključeva bez `expires_at` i ne tretiraj `expired_keyset` kao grešku licence ili kao razlog za
   `close`.
+- Ne tumači `installation_revoked` kao suspendovanu ili otkazanu pretplatu, i ne čekaj potpisanu licencu uz njega:
+  nje nema. Ne računaj heartbeat kao pokušaj oporavka od `clock_rollback`.
