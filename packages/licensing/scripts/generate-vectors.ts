@@ -134,6 +134,22 @@ export function buildVectors(): VectorFile {
   add('suspended_is_expired', issue({ subscription_status: 'suspended' }), '2026-10-15T00:00:00Z', {
     state: 'EXPIRED',
   });
+  add('cancelled_is_expired', issue({ subscription_status: 'cancelled' }), '2026-10-15T00:00:00Z', {
+    state: 'EXPIRED',
+  });
+  // What the hub signs for a product that is not safe_mode: no rights at all.
+  add(
+    'suspended_hard_lock_no_modules',
+    issue({ subscription_status: 'suspended', expiry_mode: 'hard_lock', modules: [], limits: {} }),
+    '2026-10-15T00:00:00Z',
+    { state: 'EXPIRED' }
+  );
+  add(
+    'cancelled_hard_lock_no_modules',
+    issue({ subscription_status: 'cancelled', expiry_mode: 'hard_lock', modules: [], limits: {} }),
+    '2026-10-15T00:00:00Z',
+    { state: 'EXPIRED' }
+  );
   // Unknown fields are signed like any other, so this proves a verifier ignores
   // them rather than rejecting the licence or dropping them before verifying.
   add(
