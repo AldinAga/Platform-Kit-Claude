@@ -45,7 +45,6 @@ describe('consumer compatibility of licenseExpiryNotice', () => {
     const valid = file.cases.map(run).filter((r) => r.state !== 'INVALID');
     expect(valid.length).toBeGreaterThan(5);
     for (const r of valid) {
-      if (r.state === 'INVALID') continue;
       const copy = structuredClone(r.payload);
       const frozen = deepFreeze(structuredClone(r.payload));
       expect(() => licenseExpiryNotice(frozen, new Date(file.cases[0].input.now))).not.toThrow();
