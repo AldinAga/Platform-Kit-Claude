@@ -9,7 +9,7 @@ Tačne korake i obrazloženja nosi `CHANGELOG.md`; ovo je pregled.
 - Ispravka: pomeranje sata unazad posle isteka licence više ne oživljava licencu (0.9.0). Štiti samo potrošača koji
   čuva memoriju koju `evaluateLicense` vrati, zajedno sa poljem `highestNow`.
 - Vredi da se vendor-uje 0.9.2. To je poslednja verzija sa tagom i sa hešom u `releases.json`.
-- 0.9.3 postoji u `package.json` na masteru, ali nema tag ni heš u `releases.json`. Ne vendor-uj je dok se oboje ne pojavi.
+- 0.9.3 nikad nije izdata (nema tag ni heš u `releases.json`) i neće biti. Njen sadržaj ulazi u 0.10.0; do tada vendor-uj 0.9.2.
 - Razlika u `src/` između tagova: 0.9.1 menja samo `adapter.ts`, 0.9.2 menja `evaluate.ts` (jedan uslov u
   `acceptTrustedTime`) i `contract.ts`, 0.9.3 ne menja kod.
 
@@ -61,10 +61,10 @@ u tarball.
 
 Proizvod na 0.9.1 koji ne pokrene novi blok ništa ne gubi; samo ne može jednim testom da dokaže zaštitu sata.
 
-### 0.9.3 (nije izdata)
+### 0.9.3 (nije izdata, ulazi u 0.10.0)
 
-Samo vektori i vodič, kod se ne menja. Verzija je u `package.json`, ali nema tag `licensing-v0.9.3` ni heš u
-`releases.json` (provereno 2026-12-23).
+Samo vektori i vodič, kod se ne menja. Nema tag `licensing-v0.9.3` ni heš u `releases.json` (provereno 2026-12-23);
+sledeće izdanje je 0.10.0 i nosi ovaj sadržaj.
 
 - Stanja: `license-v1.json` dobija `cancelled_is_expired`, `suspended_hard_lock_no_modules`, `cancelled_hard_lock_no_modules`.
 - Rotacija ključa: `license-v1.json` dobija 8 slučajeva `rotation_*`, a `keyset-v1.json` 4 slučaja lanca.
@@ -80,7 +80,7 @@ Samo vektori i vodič, kod se ne menja. Verzija je u `package.json`, ali nema ta
 | 0.9.0 | da | da | ne, ima 0.9.1 i 0.9.2 |
 | 0.9.1 | da | da | prihvatljivo samo za proizvod koji još nema ugovorni blok; menjaj na 0.9.2 |
 | 0.9.2 | da | da | ova |
-| 0.9.3 | ne | ne | čekaj tag i heš |
+| 0.9.3 | ne | ne | neće biti izdata, čekaj 0.10.0 |
 
 Verzije pre 0.9.0 ne računaju i ne čuvaju `highestNow`. 0.6.0 je preskočena, 0.7.0 niko nije usvojio.
 
