@@ -41,6 +41,7 @@
     "dist",
     "SPEC.md",
     "CONSUMER-GUIDE.md",
+    "RELEASE-NOTES-0.9.md",
     "vectors"
   ],
   "engines": {
