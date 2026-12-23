@@ -309,6 +309,10 @@ new memory for the caller to persist:
   signed licence-check answer that was accepted (nonce-bound), never the local clock. Consumers MUST persist the
   memory returned by every evaluation, including `highestNow`; without that there is no protection.
 
+Consequence (informative): the watermark lags the clock by less than 3 600 000 ms and rule 7 allows a further 600 000 ms,
+so a clock step back of up to 4 200 000 ms minus 1 ms (70 minutes) can pass without `clock_rollback`. The test vectors
+`clock_tolerance_*` pin the 600 000 ms boundary (inclusive) with and without `highestNow`.
+
 An `INVALID` result returns no memory and the caller keeps what it had.
 
 ## 7. Access resolver

@@ -233,6 +233,18 @@ export function buildVectors(): VectorFile {
     state: 'INVALID',
     reason: 'clock_rollback',
   });
+  // Clock tolerance (default 10 min, boundary inclusive). Reference is issued_at without a watermark, highestNow with one.
+  add('clock_tolerance_inside_no_watermark', issue(), '2026-10-10T07:50:00Z', { state: 'VALID' });
+  add('clock_tolerance_outside_no_watermark', issue(), '2026-10-10T07:49:59.999Z', {
+    state: 'INVALID',
+    reason: 'clock_rollback',
+  });
+  const watermark: VerifierMemory = { ...EMPTY_MEMORY, maxIssuedAt: BASE.issued_at, highestNow: '2026-10-15T12:00:00.000Z' };
+  add('clock_tolerance_inside_watermark', issue(), '2026-10-15T11:50:00Z', { state: 'VALID' }, { memory: watermark });
+  add('clock_tolerance_outside_watermark', issue(), '2026-10-15T11:49:59.999Z', {
+    state: 'INVALID',
+    reason: 'clock_rollback',
+  }, { memory: watermark });
   add(
     'future_issued_at',
     issue({
