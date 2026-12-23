@@ -32,6 +32,8 @@ export type {
   EvaluateInput,
   LicenseEvaluation,
 } from './evaluate.js';
+export { licenseExpiryNotice, DEFAULT_EXPIRING_SOON_MS, DEFAULT_GRACE_ENDING_SOON_MS } from './expiry-notice.js';
+export type { ExpiryNotice, ExpiryNoticeCode, ExpiryNoticeOptions } from './expiry-notice.js';
 export {
   HEADER_INSTALLATION_ID,
   HEADER_TIMESTAMP,

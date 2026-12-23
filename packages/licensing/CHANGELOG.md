@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Additive, no change to `evaluateLicense` (states, reasons, memory and all vectors are as before).
+
+- `licenseExpiryNotice(payload, now, { expiringSoonMs?, graceEndingSoonMs? })`: pure display helper that returns `{ code, msRemaining, thresholdMs }` with `code` one of `ok`, `expiring_soon`, `in_grace`, `grace_ending_soon`, `expired`. Defaults: 7 days before `valid_until`, 24 hours before `grace_until`. It is never an access decision. Also exports `DEFAULT_EXPIRING_SOON_MS`, `DEFAULT_GRACE_ENDING_SOON_MS` and the types `ExpiryNotice`, `ExpiryNoticeCode`, `ExpiryNoticeOptions`.
+- No new vector cases: the vector file describes `evaluateLicense` results and has no field for the notice, so the helper is covered by unit tests (and a test that it agrees with the evaluator's state family on the committed vectors).
+
 ## 0.9.3
 
 Vectors and guide only, no code change: `license-v1.json` gains `cancelled_is_expired`, `suspended_hard_lock_no_modules`, `cancelled_hard_lock_no_modules`; CONSUMER-GUIDE gets a table of vectors per state (valid, grace, expired, suspended, cancelled, `clock_rollback`; revoked has none because the hub sends an unsigned 403) and how a consumer feeds them through its own path.

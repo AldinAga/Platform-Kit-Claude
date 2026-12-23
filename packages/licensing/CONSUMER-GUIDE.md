@@ -217,6 +217,27 @@ Test u svom repou: provuci slučajeve iz oba fajla (petlja iz prethodnog odeljka
 `acceptKeySet(c.signed, c.trusted, c.now ? new Date(c.now) : undefined)`) i proveri da tvoje skladište čuva ceo skup
 sa `issued_at` i `expires_at`. Skladište koje pamti samo ključeve ne može da odbije stari skup (`stale_keyset`).
 
+## Upozorenje korisniku: GRACE i „uskoro ističe“
+
+`evaluateLicense` vraća samo `VALID`, `GRACE`, `EXPIRED` ili `INVALID`. Za poruku u aplikaciji ("licenca ističe za 3 dana",
+"u produženom roku ste, još 2 dana") koristi pomoćnu funkciju `licenseExpiryNotice(payload, now, opcije?)`. Ona je čista,
+ništa ne čuva i ne menja odluku o pristupu: pristup i dalje određuje `state`.
+
+| `code` | Kada | `msRemaining` |
+| --- | --- | --- |
+| `ok` | pre `valid_until`, dalje od praga | do `valid_until` |
+| `expiring_soon` | pre `valid_until`, unutar praga (podrazumevano 7 dana) | do `valid_until` |
+| `in_grace` | posle `valid_until`, dalje od praga (podrazumevano 24 h) | do `grace_until` |
+| `grace_ending_soon` | posle `valid_until`, unutar praga | do `grace_until` |
+| `expired` | posle `grace_until`, ili `suspended` / `cancelled` | 0 |
+
+Pragovi se zadaju sa `expiringSoonMs` i `graceEndingSoonMs`. Granice su kao u SPEC 6: tačno `valid_until` je još
+`expiring_soon`, tačno `grace_until` je još `grace_ending_soon`.
+
+Zovi je tek posle evaluacije koja nije `INVALID`, sa `r.payload` i istim vremenom. Ako čuvaš `memory.highestNow`, prosledi
+veće od dva (sat i watermark), kao pravilo 8, da pomeren sat ne vrati poruku unazad. Kod `INVALID` prikaži razlog, ne
+poruku o roku.
+
 ## 6. Ne radi ovo
 
 - Ne spajaj memoriju sa `max` svih polja. Veći stari `highestNow` preživi novu licencu i zaključa pošten korisnika dok
