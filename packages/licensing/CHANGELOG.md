@@ -2,7 +2,7 @@
 
 ## 0.9.3
 
-Vectors and guide only, no code change: `license-v1.json` gains `cancelled_is_expired`, `suspended_hard_lock_no_modules`, `cancelled_hard_lock_no_modules`; CONSUMER-GUIDE gets a table of vectors per state (valid, grace, expired, suspended, cancelled, `clock_rollback`; revoked has none because the hub sends an unsigned 403) and how a consumer feeds them through its own path.
+Vectors and guide only, no code change: `license-v1.json` gains `cancelled_is_expired`, `suspended_hard_lock_no_modules`, `cancelled_hard_lock_no_modules` and 8 `rotation_*` cases, `keyset-v1.json` gains 4 key-chain rotation cases (`license-v1.json` 25 to 36 cases, `keyset-v1.json` 20 to 24); CONSUMER-GUIDE gets a table of vectors per state (valid, grace, expired, suspended, cancelled, `clock_rollback`; revoked has none because the hub sends an unsigned 403), how a consumer feeds them through its own path, and a section on what a consumer checks at key rotation (a retired key is not revoked; a compromised key is removed from the set). Consumer overview of 0.9.x: `RELEASE-NOTES-0.9.md`.
 
 ## 0.9.2
 
