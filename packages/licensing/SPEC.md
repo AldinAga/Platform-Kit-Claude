@@ -80,7 +80,7 @@ Every timestamp (`issued_at`, `valid_until`, `grace_until`, key `active_from` /
 `active_until`, key-set `issued_at`, verifier memory) MUST match
 
 ```
-YYYY-MM-DDTHH:MM:SS[.f]Z      (1 to 3 fractional digits optional, literal Z)
+YYYY-MM-DDTHH:MM:SS[.f]Z      (1 to 9 fractional digits optional, literal Z; digits past the third are truncated to the millisecond)
 ```
 
 and MUST name a real calendar instant. Anything else is *unparsable*:

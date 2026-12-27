@@ -1,6 +1,6 @@
 // Zone-less timestamps are parsed as local time by Date.parse, which would make
 // the verdict depend on the machine's time zone; only explicit UTC is accepted.
-const UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
 
 /**
  * Parses a strict UTC timestamp; NaN when the shape or the calendar date is wrong.
@@ -13,7 +13,9 @@ const UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
  */
 export function parseUtc(s: string): number {
   if (!UTC_TIMESTAMP.test(s)) return NaN;
-  const ms = Date.parse(s);
+  // Date.parse is only specified for 3 fractional digits; cut or pad to exactly 3
+  // (truncating, so .9999 is still the same millisecond as .999) and parse that.
+  const ms = Date.parse(s.replace(/(\.\d+)?Z$/, (_m, f?: string) => `.${((f ?? '').slice(1) + '000').slice(0, 3)}Z`));
   if (Number.isNaN(ms)) return NaN;
   // The first 19 characters are YYYY-MM-DDTHH:MM:SS; any fraction is a shape
   // concern already handled by the regex.
