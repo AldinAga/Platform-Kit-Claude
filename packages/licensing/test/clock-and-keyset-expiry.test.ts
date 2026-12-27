@@ -27,6 +27,7 @@ const k = generateSigningKeyPair();
 const k2 = generateSigningKeyPair();
 const key = { key_id: 'k1', public_key: k.publicKey, active_from: '2026-01-01T00:00:00Z', active_until: null };
 const signer = { keyId: 'k1', privateKeyPem: k.privateKeyPem };
+const signer2 = { ...k2, keyId: 'k2' };
 const root: KeySet = { issued_at: '2026-01-01T00:00:00Z', keys: [key] };
 const ms = (s: string) => Date.parse(s);
 const iso = (n: number) => new Date(n).toISOString();
@@ -257,7 +258,7 @@ describe('expired key set: which verdict wins', () => {
   const other = { key_id: 'k2', public_key: k2.publicKey, active_from: '2026-01-01T00:00:00Z', active_until: null };
 
   it('acceptKeySet: unknown_key and bad_format come before expired_keyset', () => {
-    const byUnknown = signKeySet({ type: 'keyset', issued_at: '2026-11-01T00:00:00Z', keys: [other], expires_at: '2026-11-15T00:00:00Z' }, { keyId: 'k2', privateKeyPem: k2.privateKeyPem });
+    const byUnknown = signKeySet({ type: 'keyset', issued_at: '2026-11-01T00:00:00Z', keys: [other], expires_at: '2026-11-15T00:00:00Z' }, signer2);
     expect(acceptKeySet(byUnknown, root, new Date(now))).toEqual({ ok: false, reason: 'unknown_key' });
     const noSignature = { ...byUnknown, signature: 5 };
     expect(acceptKeySet(noSignature, root, new Date(now))).toEqual({ ok: false, reason: 'bad_format' });
