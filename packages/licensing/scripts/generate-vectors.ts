@@ -300,6 +300,11 @@ export function buildVectors(): VectorFile {
   // The same licence once the key is removed from the set: refused.
   add('rotation_removed_key_backdated_is_refused', issue(backdated), '2026-12-20T00:00:00Z', { state: 'INVALID', reason: 'unknown_key' }, { trusted_keys: afterCompromise });
 
+  // trial is an ordinary status: it follows the dates like active and past_due (SPEC 6, rule 8).
+  add('trial_valid', issue({ subscription_status: 'trial' }), '2026-10-15T00:00:00Z', { state: 'VALID' });
+  add('trial_grace', issue({ subscription_status: 'trial' }), '2026-11-12T00:00:00Z', { state: 'GRACE' });
+  add('trial_expired', issue({ subscription_status: 'trial' }), '2026-11-20T00:00:00Z', { state: 'EXPIRED' });
+
   // The file is a contract: a case whose recorded expectation disagrees with the
   // reference implementation would publish a lie, so refuse to generate it.
   const trusted: KeySet = {
