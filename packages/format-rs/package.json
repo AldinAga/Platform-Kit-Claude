@@ -35,7 +35,7 @@
     "@types/node": "^20.14.0",
     "tsup": "^8.2.0",
     "typescript": "^5.5.3",
-    "vitest": "^2.0.0"
+    "vitest": "^3.2.6"
   },
   "description": "Serbian formatting: RSD amounts (explicit din. or RSD symbol), strict amount input, dates in Europe/Belgrade, plurals and payment labels, with shared test vectors.",
   "author": "Ald1n <https://ald1n.com>"

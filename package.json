@@ -2,6 +2,14 @@
   "name": "platform-kit",
   "private": true,
   "packageManager": "pnpm@9.6.0",
+  "pnpm": {
+    "overrides": {
+      "vite": "^6.4.6",
+      "tinypool": "^2.1.2",
+      "ws": "^8.23.0",
+      "parse5": "^8.1.1"
+    }
+  },
   "engines": {
     "node": ">=20"
   },
