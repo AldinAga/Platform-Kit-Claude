@@ -3,15 +3,19 @@ import {
   createAccessResolver,
   evaluateLicense,
   generateSigningKeyPair,
+  EMPTY_MEMORY,
   signLicense,
   type KeySet,
   type SubscriptionStatus,
   type VerifierMemory,
 } from '../src/index.js';
+// Internal on purpose: a licence with reversed dates is one signLicense refuses to sign, and it still needs a valid
+// signature so rule 6 (not rule 3) is what rejects it.
+import { signPayload } from '../src/signing.js';
 
 /*
  * State matrix: every combination of
- *   subscription status (active, past_due, suspended, cancelled)
+ *   subscription status (trial, active, past_due, suspended, cancelled)
  *   x phase (before valid_until, inside grace, past grace)
  *   x expiry_mode (safe_mode, hard_lock)
  *   x key (current, removed from the set, retiring)
@@ -76,13 +80,15 @@ function setup(clock: Clock, phase: (typeof phases)[number]): { now: Date; memor
 
 // EXPECTED[key][clock][status] = outcome per phase [before, grace, past]. 'INVALID/x' is state INVALID with reason x.
 const dated = {
+  // trial follows the dates like active and past_due (SPEC 6, rule 8 note).
+  trial: ['VALID', 'GRACE', 'EXPIRED'],
   active: ['VALID', 'GRACE', 'EXPIRED'],
   past_due: ['VALID', 'GRACE', 'EXPIRED'],
   suspended: ['EXPIRED', 'EXPIRED', 'EXPIRED'],
   cancelled: ['EXPIRED', 'EXPIRED', 'EXPIRED'],
 };
 const all = (outcome: string) => ({
-  active: [outcome, outcome, outcome], past_due: [outcome, outcome, outcome],
+  trial: [outcome, outcome, outcome], active: [outcome, outcome, outcome], past_due: [outcome, outcome, outcome],
   suspended: [outcome, outcome, outcome], cancelled: [outcome, outcome, outcome],
 });
 const datedOnly = dated;
@@ -113,7 +119,7 @@ const OTHER = { module: 'hotel.core', action: 'stay.check_in' };
 
 const rows = (['current', 'removed', 'retiring'] as const).flatMap((key) =>
   (['normal', 'back_within', 'back_beyond'] as const).flatMap((clock) =>
-    (['active', 'past_due', 'suspended', 'cancelled'] as const).flatMap((status) =>
+    (['trial', 'active', 'past_due', 'suspended', 'cancelled'] as const).flatMap((status) =>
       phases.flatMap((phase, i) =>
         (['safe_mode', 'hard_lock'] as const).map((mode) => ({
           key, clock, status, phase, mode, expected: EXPECTED[key][clock][status][i],
@@ -124,8 +130,8 @@ const rows = (['current', 'removed', 'retiring'] as const).flatMap((key) =>
 );
 
 describe('licence state matrix', () => {
-  it('has 216 rows', () => {
-    expect(rows).toHaveLength(216);
+  it('has 270 rows', () => {
+    expect(rows).toHaveLength(270);
   });
 
   it.each(rows)('$key key, clock $clock, $status, $phase, $mode', ({ key, clock, status, phase, mode, expected }) => {
@@ -135,5 +141,59 @@ describe('licence state matrix', () => {
     const [safe, other] = RESOLVED[expected.split('/')[0]][mode];
     expect(resolve(ev, SAFE)).toEqual(safe);
     expect(resolve(ev, OTHER)).toEqual(other);
+  });
+});
+
+/*
+ * Rejection reasons that do not depend on the key or the clock above, across every status and both modes. The reason
+ * is decided before the status is read (SPEC 6 rules 1, 1b, 5, 6 come before rule 8), so every status gives the same
+ * reason and the resolver denies every action with invalid_license (SPEC 7).
+ */
+const NOW = new Date('2026-10-20T00:00:00Z');
+const statuses = ['trial', 'active', 'past_due', 'suspended', 'cancelled'] as const;
+const modes = ['safe_mode', 'hard_lock'] as const;
+const reversedDates = (status: SubscriptionStatus, mode: 'safe_mode' | 'hard_lock') => {
+  const env = licence(status, mode);
+  return signPayload({ ...env.payload, grace_until: '2026-11-01T00:00:00Z' }, signer);
+};
+// Each builder returns the evaluation input for one reason. Expected reasons are literals from SPEC 6.
+const reasons: Record<string, (s: SubscriptionStatus, m: 'safe_mode' | 'hard_lock') => Parameters<typeof evaluateLicense>[0]> = {
+  // Rule 1: the envelope format is not 1.
+  bad_format: (s, m) => ({ envelope: { ...licence(s, m), format: 2 }, installationId: 'i-1', keySet: sets.current, memory: { ...EMPTY_MEMORY }, now: NOW }),
+  // Rule 1b: the trusted set ends exactly now (the instant itself is expired).
+  expired_keyset: (s, m) => ({ envelope: licence(s, m), installationId: 'i-1', keySet: { ...sets.current, expires_at: '2026-10-20T00:00:00Z' }, memory: { ...EMPTY_MEMORY }, now: NOW }),
+  // Rule 5: the licence is revision 1, the verifier has seen revision 2.
+  stale_revision: (s, m) => ({ envelope: licence(s, m), installationId: 'i-1', keySet: sets.current, memory: { ...EMPTY_MEMORY, highestRevision: 2 }, now: NOW }),
+  // Rule 6: grace_until (11-01) is before valid_until (11-09).
+  bad_dates: (s, m) => ({ envelope: reversedDates(s, m), installationId: 'i-1', keySet: sets.current, memory: { ...EMPTY_MEMORY }, now: NOW }),
+};
+const reasonRows = Object.keys(reasons).flatMap((reason) =>
+  statuses.flatMap((status) => modes.map((mode) => ({ reason, status, mode })))
+);
+
+describe('licence state matrix: rejection reasons', () => {
+  it('has 40 rows', () => {
+    expect(reasonRows).toHaveLength(40);
+  });
+
+  it.each(reasonRows)('$reason, $status, $mode', ({ reason, status, mode }) => {
+    const ev = evaluateLicense(reasons[reason](status, mode));
+    expect(ev).toEqual({ state: 'INVALID', reason });
+    expect(resolve(ev, SAFE)).toEqual(denied);
+    expect(resolve(ev, OTHER)).toEqual(denied);
+  });
+
+  // Order of the rules: the earlier rule wins when two apply.
+  it('bad_format wins over expired_keyset (rule 1 before 1b)', () => {
+    const ev = evaluateLicense({ ...reasons.expired_keyset('active', 'safe_mode'), envelope: { ...licence('active', 'safe_mode'), format: 2 } });
+    expect(ev).toEqual({ state: 'INVALID', reason: 'bad_format' });
+  });
+  it('expired_keyset wins over unknown_key (rule 1b before 2)', () => {
+    const ev = evaluateLicense({ ...reasons.expired_keyset('active', 'safe_mode'), keySet: { ...sets.removed, expires_at: '2026-10-20T00:00:00Z' } });
+    expect(ev).toEqual({ state: 'INVALID', reason: 'expired_keyset' });
+  });
+  it('stale_revision wins over bad_dates (rule 5 before 6)', () => {
+    const ev = evaluateLicense({ ...reasons.bad_dates('active', 'safe_mode'), memory: { ...EMPTY_MEMORY, highestRevision: 2 } });
+    expect(ev).toEqual({ state: 'INVALID', reason: 'stale_revision' });
   });
 });
